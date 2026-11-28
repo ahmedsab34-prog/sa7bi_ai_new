@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 
 class ChatComposer extends StatefulWidget {
@@ -17,6 +18,7 @@ class ChatComposer extends StatefulWidget {
   final VoidCallback? onText;
   final VoidCallback? onSpeechToText;
   final VoidCallback? onImageGeneration;
+  final VoidCallback? onSticker;
 
   final VoidCallback? onCredits;
   final VoidCallback? onRewardedAd;
@@ -36,6 +38,7 @@ class ChatComposer extends StatefulWidget {
     this.onText,
     this.onSpeechToText,
     this.onImageGeneration,
+    this.onSticker,
     this.onCredits,
     this.onRewardedAd,
   });
@@ -50,7 +53,6 @@ class _ChatComposerState extends State<ChatComposer> {
   @override
   void initState() {
     super.initState();
-
     widget.controller.addListener(_onTextChanged);
     _hasText = widget.controller.text.trim().isNotEmpty;
   }
@@ -62,7 +64,6 @@ class _ChatComposerState extends State<ChatComposer> {
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onTextChanged);
       widget.controller.addListener(_onTextChanged);
-
       _hasText = widget.controller.text.trim().isNotEmpty;
     }
   }
@@ -75,23 +76,14 @@ class _ChatComposerState extends State<ChatComposer> {
 
   void _onTextChanged() {
     final value = widget.controller.text.trim().isNotEmpty;
-
     if (!mounted || value == _hasText) return;
 
-    setState(() {
-      _hasText = value;
-    });
+    setState(() => _hasText = value);
   }
 
   void _send() {
-    if (widget.isLoading || widget.isGeneratingImage) {
-      return;
-    }
-
-    if (widget.controller.text.trim().isEmpty) {
-      return;
-    }
-
+    if (widget.isLoading || widget.isGeneratingImage) return;
+    if (widget.controller.text.trim().isEmpty) return;
     widget.onSend();
   }
 
@@ -105,9 +97,7 @@ class _ChatComposerState extends State<ChatComposer> {
   }
 
   Future<void> _openToolsMenu(BuildContext context) async {
-    final disabled =
-        widget.isLoading || widget.isGeneratingImage;
-
+    final disabled = widget.isLoading || widget.isGeneratingImage;
     if (disabled || !_hasExtraTools) return;
 
     final action = await showModalBottomSheet<int>(
@@ -124,12 +114,7 @@ class _ChatComposerState extends State<ChatComposer> {
           textDirection: TextDirection.rtl,
           child: SafeArea(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                14,
-                4,
-                14,
-                18,
-              ),
+              padding: const EdgeInsets.fromLTRB(14, 4, 14, 18),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -142,65 +127,47 @@ class _ChatComposerState extends State<ChatComposer> {
                     ),
                   ),
                   const SizedBox(height: 12),
-
                   if (widget.onCamera != null)
                     _MediaChoiceTile(
                       icon: Icons.camera_alt_rounded,
                       title: 'التقاط صورة بالكاميرا',
                       subtitle: 'تصوير صورة جديدة للتحليل',
-                      onTap: () {
-                        Navigator.pop(sheetContext, 1);
-                      },
+                      onTap: () => Navigator.pop(sheetContext, 1),
                     ),
-
                   if (widget.onGallery != null)
                     _MediaChoiceTile(
                       icon: Icons.photo_library_rounded,
                       title: 'اختيار صورة من المعرض',
                       subtitle: 'إرسال صورة محفوظة على الجهاز',
-                      onTap: () {
-                        Navigator.pop(sheetContext, 2);
-                      },
+                      onTap: () => Navigator.pop(sheetContext, 2),
                     ),
-
                   if (widget.onVideo != null)
                     _MediaChoiceTile(
                       icon: Icons.videocam_rounded,
                       title: 'اختيار فيديو',
                       subtitle: 'إرسال فيديو لتحليل محتواه',
-                      onTap: () {
-                        Navigator.pop(sheetContext, 3);
-                      },
+                      onTap: () => Navigator.pop(sheetContext, 3),
                     ),
-
                   if (widget.onImageGeneration != null)
                     _MediaChoiceTile(
                       icon: Icons.auto_awesome_rounded,
                       title: 'إنشاء صورة بالذكاء الاصطناعي',
                       subtitle: 'إنشاء صورة جديدة من وصفك',
-                      onTap: () {
-                        Navigator.pop(sheetContext, 4);
-                      },
+                      onTap: () => Navigator.pop(sheetContext, 4),
                     ),
-
                   if (widget.onCredits != null)
                     _MediaChoiceTile(
                       icon: Icons.bolt_rounded,
                       title: 'رصيد صاحبي AI',
                       subtitle: 'عرض رصيدك الحالي',
-                      onTap: () {
-                        Navigator.pop(sheetContext, 5);
-                      },
+                      onTap: () => Navigator.pop(sheetContext, 5),
                     ),
-
                   if (widget.onRewardedAd != null)
                     _MediaChoiceTile(
                       icon: Icons.play_circle_fill_rounded,
                       title: 'إعلان المكافأة',
                       subtitle: 'مشاهدة إعلان مؤهل للحصول على رصيد',
-                      onTap: () {
-                        Navigator.pop(sheetContext, 6);
-                      },
+                      onTap: () => Navigator.pop(sheetContext, 6),
                     ),
                 ],
               ),
@@ -236,32 +203,23 @@ class _ChatComposerState extends State<ChatComposer> {
 
   @override
   Widget build(BuildContext context) {
-    final disabled =
-        widget.isLoading || widget.isGeneratingImage;
+    final disabled = widget.isLoading || widget.isGeneratingImage;
 
     return SafeArea(
       top: false,
       child: Directionality(
         textDirection: TextDirection.rtl,
         child: Container(
-          padding: const EdgeInsets.fromLTRB(
-            6,
-            5,
-            6,
-            5,
-          ),
-          decoration: BoxDecoration(
-            color: const Color(0xCC080D18),
-            border: const Border(
-              top: BorderSide(
-                color: Color(0x334B6C9D),
-              ),
+          padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
+          decoration: const BoxDecoration(
+            color: Color(0xCC080D18),
+            border: Border(
+              top: BorderSide(color: Color(0x334B6C9D)),
             ),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              // خانة الكتابة تأخذ المساحة الأكبر.
               Expanded(
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 160),
@@ -326,15 +284,21 @@ class _ChatComposerState extends State<ChatComposer> {
                       ),
                     ),
                     onSubmitted: (_) {
-                      if (!disabled && _hasText) {
-                        _send();
-                      }
+                      if (!disabled && _hasText) _send();
                     },
                   ),
                 ),
               ),
-
               const SizedBox(width: 3),
+
+              if (widget.onSticker != null)
+                _ComposerIconButton(
+                  icon: Icons.emoji_emotions_rounded,
+                  tooltip: 'ملصقات صاحبي وHERO',
+                  enabled: !disabled,
+                  color: const Color(0xFFFFD76A),
+                  onTap: widget.onSticker,
+                ),
 
               if (_hasExtraTools)
                 _ComposerIconButton(
@@ -473,9 +437,7 @@ class _SendButton extends StatelessWidget {
                     ],
                   )
                 : null,
-            color: enabled
-                ? null
-                : const Color(0xFF1A263A),
+            color: enabled ? null : const Color(0xFF1A263A),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: enabled
