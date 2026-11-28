@@ -7,8 +7,7 @@ enum Sa7biHeroChatStickerType {
   staticImage,
 }
 
-/// رسالة ملصق تحمل رقم الملصق فقط.
-/// لا يتم رفع ملف GIF أو GLB إلى الخادم.
+/// رسالة ملصق تحمل معرّف الملصق فقط؛ لا يُرفع ملف GIF أو GLB للخادم.
 class Sa7biHeroChatSticker {
   const Sa7biHeroChatSticker({
     required this.id,
@@ -34,34 +33,23 @@ class Sa7biHeroChatSticker {
       'version': 1,
       'stickerId': id,
     });
-
-    final encoded = base64Url
-        .encode(utf8.encode(payload))
-        .replaceAll('=', '');
-
+    final encoded =
+        base64Url.encode(utf8.encode(payload)).replaceAll('=', '');
     return '$messagePrefix$encoded';
   }
 
   static Sa7biHeroChatSticker? tryParse(String value) {
     if (!value.startsWith(messagePrefix)) return null;
-
     final encoded = value.substring(messagePrefix.length).trim();
     if (encoded.isEmpty || encoded.length > 512) return null;
 
     try {
       final decoded = jsonDecode(
-        utf8.decode(
-          base64Url.decode(base64Url.normalize(encoded)),
-        ),
+        utf8.decode(base64Url.decode(base64Url.normalize(encoded))),
       );
-
-      if (decoded is! Map || decoded['version'] != 1) {
-        return null;
-      }
-
+      if (decoded is! Map || decoded['version'] != 1) return null;
       final id = decoded['stickerId'];
       if (id is! String) return null;
-
       return Sa7biHeroChatStickerCatalog.byId[id];
     } catch (_) {
       return null;
@@ -72,7 +60,7 @@ class Sa7biHeroChatSticker {
 class Sa7biHeroChatStickerCatalog {
   Sa7biHeroChatStickerCatalog._();
 
-  /// ملصقات HERO المتحركة الموجودة بالفعل في assets/3d.
+  /// هذه هي الملصقات الجديدة التي تظهر للمستخدم: تسعة ملصقات HERO فقط.
   static const List<Sa7biHeroChatSticker> animatedGifs =
       <Sa7biHeroChatSticker>[
     Sa7biHeroChatSticker(
@@ -131,75 +119,73 @@ class Sa7biHeroChatStickerCatalog {
     ),
   ];
 
-  /// اختيارات تعرض GIF الموجودة، مع الاحتفاظ بأسماء حركات GLB.
+  /// لا نعرض GIF على أنها مجسمات GLB ثلاثية الأبعاد.
+  /// أبقينا القائمة موجودة لتوافق أي كود قديم يشير إليها.
   static const List<Sa7biHeroChatSticker> threeDimensional =
+      <Sa7biHeroChatSticker>[];
+
+  /// توافق رجعي: الرسائل القديمة ذات معرّفات 3d_* ستظل تظهر كـ GIF
+  /// صحيحة، من دون الادعاء بأنها حركات GLB فعلية.
+  static const List<Sa7biHeroChatSticker> _legacyGifAliases =
       <Sa7biHeroChatSticker>[
     Sa7biHeroChatSticker(
       id: '3d_hello',
-      title: 'تحية ثلاثية الأبعاد',
+      title: 'ترحيب',
       assetPath: 'assets/3d/hero_hello(3).gif',
-      type: Sa7biHeroChatStickerType.threeDimensional,
-      animationName: 'Hero_Welcome',
+      type: Sa7biHeroChatStickerType.animatedGif,
     ),
     Sa7biHeroChatSticker(
       id: '3d_power',
-      title: 'وضع القوة ثلاثي الأبعاد',
+      title: 'قوة',
       assetPath: 'assets/3d/hero_power(3).gif',
-      type: Sa7biHeroChatStickerType.threeDimensional,
-      animationName: 'Hero_Power',
+      type: Sa7biHeroChatStickerType.animatedGif,
     ),
     Sa7biHeroChatSticker(
       id: '3d_idle',
-      title: 'وضع الاستعداد ثلاثي الأبعاد',
+      title: 'استعداد',
       assetPath: 'assets/3d/hero_idle(3).gif',
-      type: Sa7biHeroChatStickerType.threeDimensional,
-      animationName: 'Hero_Idle',
+      type: Sa7biHeroChatStickerType.animatedGif,
     ),
     Sa7biHeroChatSticker(
       id: '3d_smile',
-      title: 'ابتسامة ثلاثية الأبعاد',
+      title: 'ابتسامة',
       assetPath: 'assets/3d/hero_smile(3).gif',
-      type: Sa7biHeroChatStickerType.threeDimensional,
-      animationName: 'HERO_FACE_SMILE',
+      type: Sa7biHeroChatStickerType.animatedGif,
     ),
     Sa7biHeroChatSticker(
       id: '3d_sad',
-      title: 'حزن ثلاثي الأبعاد',
+      title: 'حزن',
       assetPath: 'assets/3d/hero_sad(3).gif',
-      type: Sa7biHeroChatStickerType.threeDimensional,
-      animationName: 'HERO_FACE_SAD',
+      type: Sa7biHeroChatStickerType.animatedGif,
     ),
     Sa7biHeroChatSticker(
       id: '3d_surprise',
-      title: 'دهشة ثلاثية الأبعاد',
+      title: 'دهشة',
       assetPath: 'assets/3d/hero_surprise.gif',
-      type: Sa7biHeroChatStickerType.threeDimensional,
-      animationName: 'HERO_FACE_SURPRISE',
+      type: Sa7biHeroChatStickerType.animatedGif,
     ),
     Sa7biHeroChatSticker(
       id: '3d_angry',
-      title: 'غضب ثلاثي الأبعاد',
+      title: 'غضب',
       assetPath: 'assets/3d/hero_angry(3).gif',
-      type: Sa7biHeroChatStickerType.threeDimensional,
-      animationName: 'HERO_FACE_ANGRY',
+      type: Sa7biHeroChatStickerType.animatedGif,
     ),
     Sa7biHeroChatSticker(
       id: '3d_wink',
-      title: 'غمزة ثلاثية الأبعاد',
+      title: 'غمزة',
       assetPath: 'assets/3d/hero_wink.gif',
-      type: Sa7biHeroChatStickerType.threeDimensional,
-      animationName: 'HERO_FACE_WINK',
+      type: Sa7biHeroChatStickerType.animatedGif,
     ),
     Sa7biHeroChatSticker(
       id: '3d_blink',
-      title: 'رمشة ثلاثية الأبعاد',
+      title: 'رمشة',
       assetPath: 'assets/3d/hero_blink.gif',
-      type: Sa7biHeroChatStickerType.threeDimensional,
-      animationName: 'HERO_FACE_BLINK',
+      type: Sa7biHeroChatStickerType.animatedGif,
     ),
   ];
 
-  /// صورة المؤسس المضافة بالفعل إلى pubspec.yaml.
+  /// محفوظة فقط لعرض الرسائل القديمة التي أُرسلت قبل إزالة تبويب المؤسس.
+  /// لا تُعرض هذه الصورة في نافذة اختيار الملصقات الجديدة.
   static const List<Sa7biHeroChatSticker> founderPortraits =
       <Sa7biHeroChatSticker>[
     Sa7biHeroChatSticker(
@@ -214,7 +200,7 @@ class Sa7biHeroChatStickerCatalog {
       List<Sa7biHeroChatSticker>.unmodifiable(
     <Sa7biHeroChatSticker>[
       ...animatedGifs,
-      ...threeDimensional,
+      ..._legacyGifAliases,
       ...founderPortraits,
     ],
   );
