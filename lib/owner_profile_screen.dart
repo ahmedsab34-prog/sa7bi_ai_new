@@ -8,10 +8,8 @@ class OwnerProfileScreen extends StatelessWidget {
   const OwnerProfileScreen({super.key});
 
   static const String founderArabicName = 'أحمد سليمان حسين صبرة';
-
-  // كتابة مؤقتة إلى أن نطابقها مع المستند الرسمي.
   static const String founderEnglishName =
-      'Ahmed Soliman Hussein Sabra';
+      'Ahmad Suleiman Hussein Sabra';
 
   static const String arabicBio =
       'أحمد سليمان حسين صبرة، مؤسس ومطوّر مشروع صاحبي AI. '
@@ -20,12 +18,11 @@ class OwnerProfileScreen extends StatelessWidget {
       'التكنولوجيا أقرب وأسهل وأكثر فائدة للجميع.';
 
   static const String englishBio =
-      'Ahmed Soliman Hussein Sabra is the Founder and Developer '
+      'Ahmad Suleiman Hussein Sabra is the Founder and Developer '
       'of Sa7bi AI, building an Arabic-first AI experience that '
       'brings intelligent assistance, conversation, creativity, '
       'and useful digital content together in one accessible place.';
 
-  // اسم الصورة كما رفعها GitHub بالفعل في جذر المشروع.
   static const String founderImage =
       'file_00000000b58881f4b9d70abfa1298442.png';
 
@@ -321,8 +318,12 @@ class OwnerProfileScreen extends StatelessWidget {
     );
   }
 
-  Future<void> _openSocialLink(BuildContext context, String url) async {
+  Future<void> _openSocialLink(
+    BuildContext context,
+    String url,
+  ) async {
     final uri = Uri.tryParse(url);
+
     if (uri == null || !uri.hasScheme || !uri.hasAuthority) {
       _showSocialLinkError(context);
       return;
@@ -333,6 +334,7 @@ class OwnerProfileScreen extends StatelessWidget {
         uri,
         mode: LaunchMode.externalApplication,
       );
+
       if (!opened && context.mounted) {
         _showSocialLinkError(context);
       }
@@ -479,7 +481,10 @@ class OwnerProfileScreen extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         child: Container(
           constraints: const BoxConstraints(minWidth: 126),
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+          padding: const EdgeInsets.symmetric(
+            horizontal: 11,
+            vertical: 10,
+          ),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: Sa7biTheme.border),
@@ -596,7 +601,7 @@ class OwnerProfileScreen extends StatelessWidget {
           ),
           const SizedBox(height: 7),
           Text(
-            '© $year Ahmed Soliman Hussein Sabra — Sa7bi AI. '
+            '© $year Ahmad Suleiman Hussein Sabra — Sa7bi AI. '
             'All Rights Reserved.',
             textDirection: TextDirection.ltr,
             textAlign: TextAlign.center,
