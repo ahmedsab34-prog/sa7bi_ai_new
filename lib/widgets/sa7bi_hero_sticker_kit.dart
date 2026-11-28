@@ -1,14 +1,15 @@
-import 'package:flutter/material.dart';
+}import 'package:flutter/material.dart';
 
 import '../models/sa7bi_hero_chat_sticker.dart';
 import '../models/social_sticker.dart';
 import 'social_sticker_kit.dart';
 
-/// نافذة اختيار ملصقات HERO والملصقات التقليدية فقط.
-/// صورة المؤسس ليست ملصقًا ولا تظهر ضمن خيارات الإرسال.
+/// اختيار ملصقات HERO والملصقات التقليدية.
+/// لا تظهر صورة المؤسس ضمن الملصقات الجديدة.
 class Sa7biHeroStickerPicker {
   Sa7biHeroStickerPicker._();
 
+  /// ترجع نص الرسالة المشفر الجاهز للإرسال والحفظ.
   static Future<String?> show(BuildContext context) {
     return showModalBottomSheet<String>(
       context: context,
@@ -17,7 +18,9 @@ class Sa7biHeroStickerPicker {
       backgroundColor: const Color(0xFF101827),
       barrierColor: Colors.black54,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(22),
+        ),
       ),
       builder: (_) => const _Sa7biHeroStickerPickerSheet(),
     );
@@ -32,7 +35,7 @@ class _Sa7biHeroStickerPickerSheet extends StatelessWidget {
     return DefaultTabController(
       length: 2,
       child: SizedBox(
-        height: MediaQuery.of(context).size.height * 0.72,
+        height: MediaQuery.sizeOf(context).height * 0.76,
         child: Column(
           children: [
             const SizedBox(height: 12),
@@ -50,7 +53,7 @@ class _Sa7biHeroStickerPickerSheet extends StatelessWidget {
               style: TextStyle(
                 color: Colors.white,
                 fontSize: 19,
-                fontWeight: FontWeight.bold,
+                fontWeight: FontWeight.w900,
               ),
             ),
             const SizedBox(height: 14),
@@ -78,12 +81,15 @@ class _Sa7biHeroStickerPickerSheet extends StatelessWidget {
   }
 }
 
+/// يعرض GIFs الخاصة بشخصية HERO فقط.
+/// لا يعرض صورة المؤسس ولا يحوّل GIF إلى مجسم GLB.
 class _HeroStickersTab extends StatelessWidget {
   const _HeroStickersTab();
 
   @override
   Widget build(BuildContext context) {
-    final stickers = Sa7biHeroChatSticker.values;
+    final stickers =
+        Sa7biHeroChatStickerCatalog.animatedGifs;
 
     if (stickers.isEmpty) {
       return const Center(
@@ -95,49 +101,38 @@ class _HeroStickersTab extends StatelessWidget {
     }
 
     return GridView.builder(
-      padding: const EdgeInsets.all(16),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+      padding: const EdgeInsets.all(14),
+      gridDelegate:
+          const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 3,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
+        crossAxisSpacing: 11,
+        mainAxisSpacing: 11,
         childAspectRatio: 0.82,
       ),
       itemCount: stickers.length,
       itemBuilder: (context, index) {
         final sticker = stickers[index];
 
-        return _StickerTile(
-          title: sticker.label,
-          imagePath: sticker.assetPath,
-          onTap: () => Navigator.of(context).pop(sticker.assetPath),
+        return _HeroStickerTile(
+          sticker: sticker,
+          onTap: () {
+            Navigator.of(context).pop(
+              sticker.toMessageText(),
+            );
+          },
         );
       },
     );
   }
 }
 
-class _TraditionalStickersTab extends StatelessWidget {
-  const _TraditionalStickersTab();
-
-  @override
-  Widget build(BuildContext context) {
-    return SocialStickerKit(
-      onStickerSelected: (sticker) {
-        Navigator.of(context).pop(sticker.assetPath);
-      },
-    );
-  }
-}
-
-class _StickerTile extends StatelessWidget {
-  const _StickerTile({
-    required this.title,
-    required this.imagePath,
+class _HeroStickerTile extends StatelessWidget {
+  const _HeroStickerTile({
+    required this.sticker,
     required this.onTap,
   });
 
-  final String title;
-  final String imagePath;
+  final Sa7biHeroChatSticker sticker;
   final VoidCallback onTap;
 
   @override
@@ -149,17 +144,18 @@ class _StickerTile extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(8),
+          padding: const EdgeInsets.all(7),
           child: Column(
             children: [
               Expanded(
                 child: Image.asset(
-                  imagePath,
+                  sticker.assetPath,
                   fit: BoxFit.contain,
+                  gaplessPlayback: true,
                   errorBuilder: (_, __, ___) {
                     return const Icon(
-                      Icons.image_not_supported_outlined,
-                      color: Colors.white38,
+                      Icons.smart_toy_outlined,
+                      color: Colors.white54,
                       size: 34,
                     );
                   },
@@ -167,18 +163,188 @@ class _StickerTile extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                title,
+                sticker.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 11,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// يعرض الملصقات التقليدية من الكتالوج الأصلي.
+/// يحافظ على صيغة الرسالة المتوافقة مع النظام الحالي.
+class _TraditionalStickersTab extends StatelessWidget {
+  const _TraditionalStickersTab();
+
+  Future<void> _openTraditionalPicker(
+    BuildContext context,
+  ) async {
+    final sticker = await Sa7biStickerPicker.show(context);
+
+    if (!context.mounted || sticker == null) return;
+
+    Navigator.of(context).pop(
+      sticker.toMessageText(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.emoji_emotions_rounded,
+              color: Color(0xFFFFD166),
+              size: 54,
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'مكتبة الملصقات',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 17,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            const SizedBox(height: 7),
+            Text(
+              '${Sa7biStickerCatalog.all.length} ملصق متاح',
+              style: const TextStyle(
+                color: Colors.white60,
+                fontSize: 12,
+              ),
+            ),
+            const SizedBox(height: 18),
+            FilledButton.icon(
+              onPressed: () => _openTraditionalPicker(context),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFB58B43),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 22,
+                  vertical: 12,
+                ),
+              ),
+              icon: const Icon(Icons.collections_rounded),
+              label: const Text('فتح مكتبة الملصقات'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// عنصر عرض موحد لرسائل ملصقات HERO والملصقات التقليدية.
+/// يستقبل نص الرسالة المشفر وليس مسار ملف الصورة.
+class Sa7biHeroChatStickerMessageView
+    extends StatelessWidget {
+  const Sa7biHeroChatStickerMessageView({
+    super.key,
+    required this.messageText,
+  });
+
+  final String messageText;
+
+  @override
+  Widget build(BuildContext context) {
+    final heroSticker =
+        Sa7biHeroChatSticker.tryParse(messageText);
+
+    if (heroSticker != null) {
+      return _HeroStickerMessage(sticker: heroSticker);
+    }
+
+    final socialSticker = Sa7biSticker.tryParse(messageText);
+
+    if (socialSticker != null) {
+      return Sa7biStickerMessageView(
+        sticker: socialSticker,
+      );
+    }
+
+    return const Text(
+      'تعذر عرض هذا الملصق.',
+      style: TextStyle(
+        color: Colors.white70,
+        fontSize: 12,
+      ),
+    );
+  }
+}
+
+class _HeroStickerMessage extends StatelessWidget {
+  const _HeroStickerMessage({
+    required this.sticker,
+  });
+
+  final Sa7biHeroChatSticker sticker;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 176,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AspectRatio(
+            aspectRatio: 1,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(15),
+              child: Container(
+                color: const Color(0xFF111C32),
+                padding: const EdgeInsets.all(5),
+                child: Image.asset(
+                  sticker.assetPath,
+                  fit: BoxFit.contain,
+                  gaplessPlayback: true,
+                  errorBuilder: (_, __, ___) {
+                    return const Center(
+                      child: Icon(
+                        Icons.broken_image_outlined,
+                        color: Colors.white54,
+                        size: 34,
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            sticker.title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 3),
+          const Text(
+            'Sa7bi HERO',
+            textDirection: TextDirection.ltr,
+            style: TextStyle(
+              color: Color(0xFFFFD76A),
+              fontSize: 9,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
       ),
     );
   }
