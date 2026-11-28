@@ -3,9 +3,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import 'chat_screen.dart';
 import 'service_config.dart';
+import 'service_detail_screen.dart';
 import 'widgets/app_header.dart';
+import 'config/service_keys.dart';
 
 class CategoriesScreen extends StatelessWidget {
   final VoidCallback onAudio;
@@ -15,6 +16,13 @@ class CategoriesScreen extends StatelessWidget {
     required this.onAudio,
   });
 
+  String _displayTitle(Sa7biService service) {
+    if (service.serviceKey == ServiceKeys.merchant) {
+      return 'أفضل العروض';
+    }
+    return service.title;
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -22,34 +30,20 @@ class CategoriesScreen extends StatelessWidget {
       body: SafeArea(
         child: Column(
           children: [
-            AppHeader(
-              onAudioTap: onAudio,
-            ),
+            AppHeader(onAudioTap: onAudio),
             const SizedBox(height: 4),
             Expanded(
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final availableHeight = constraints.maxHeight;
-
-                  // ثمانية أقسام = أربعة صفوف.
                   final rowHeight =
-                      ((availableHeight - 18) / 4).clamp(
-                    82.0,
-                    118.0,
-                  );
-
+                      ((availableHeight - 18) / 4).clamp(82.0, 118.0);
                   final cardHeight = rowHeight - 4;
 
                   return Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      10,
-                      2,
-                      10,
-                      10,
-                    ),
+                    padding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
                     child: GridView.builder(
-                      physics:
-                          const NeverScrollableScrollPhysics(),
+                      physics: const NeverScrollableScrollPhysics(),
                       padding: EdgeInsets.zero,
                       itemCount: sa7biServices.length,
                       gridDelegate:
@@ -64,15 +58,14 @@ class CategoriesScreen extends StatelessWidget {
 
                         return _CompactServiceCard(
                           service: service,
+                          displayTitle: _displayTitle(service),
                           index: index,
                           onTap: () {
                             Navigator.push(
                               context,
                               MaterialPageRoute(
-                                builder: (_) => ChatScreen(
-                                  serviceKey: service.serviceKey,
-                                  serviceTitle: service.title,
-                                  serviceContext: service.aiRole,
+                                builder: (_) => ServiceDetailScreen(
+                                  service: service,
                                 ),
                               ),
                             );
@@ -93,11 +86,13 @@ class CategoriesScreen extends StatelessWidget {
 
 class _CompactServiceCard extends StatefulWidget {
   final Sa7biService service;
+  final String displayTitle;
   final int index;
   final VoidCallback onTap;
 
   const _CompactServiceCard({
     required this.service,
+    required this.displayTitle,
     required this.index,
     required this.onTap,
   });
@@ -114,12 +109,9 @@ class _CompactServiceCardState extends State<_CompactServiceCard>
   @override
   void initState() {
     super.initState();
-
     controller = AnimationController(
       vsync: this,
-      duration: Duration(
-        seconds: 4 + (widget.index % 3),
-      ),
+      duration: Duration(seconds: 4 + (widget.index % 3)),
     )..repeat();
   }
 
@@ -151,9 +143,7 @@ class _CompactServiceCardState extends State<_CompactServiceCard>
                   begin: Alignment.topRight,
                   end: Alignment.bottomLeft,
                   colors: [
-                    service.color.withValues(
-                      alpha: 0.18 + pulse * 0.045,
-                    ),
+                    service.color.withValues(alpha: 0.18 + pulse * 0.045),
                     const Color(0xFF151923),
                     const Color(0xFF0C0F16),
                   ],
@@ -208,13 +198,11 @@ class _CompactServiceCardState extends State<_CompactServiceCard>
                         children: [
                           Expanded(
                             child: Column(
-                              mainAxisAlignment:
-                                  MainAxisAlignment.center,
-                              crossAxisAlignment:
-                                  CrossAxisAlignment.end,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 Text(
-                                  service.title,
+                                  widget.displayTitle,
                                   textDirection: TextDirection.rtl,
                                   textAlign: TextAlign.right,
                                   maxLines: 1,
