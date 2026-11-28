@@ -1,4 +1,4 @@
-}import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 import '../models/sa7bi_hero_chat_sticker.dart';
 import '../models/social_sticker.dart';
@@ -88,8 +88,7 @@ class _HeroStickersTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final stickers =
-        Sa7biHeroChatStickerCatalog.animatedGifs;
+    final stickers = Sa7biHeroChatStickerCatalog.animatedGifs;
 
     if (stickers.isEmpty) {
       return const Center(
