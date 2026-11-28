@@ -3,12 +3,14 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../models/sa7bi_hero_chat_sticker.dart';
+import '../models/social_sticker.dart';
 import '../services/chat_theme_service.dart';
 import 'chat_ai_avatar.dart';
 import 'chat_image_viewer.dart';
+import 'sa7bi_hero_sticker_kit.dart';
 
-/// فقاعة رسائل صغيرة بتصميم مدمج.
-/// لا تتعامل مع الشبكة ولا تغيّر منطق إرسال الرسائل.
+/// فقاعة الرسائل مع دعم الصور والملصقات القديمة والجديدة.
 class ChatMessageBubble extends StatelessWidget {
   final String text;
   final bool isUser;
@@ -72,6 +74,11 @@ class ChatMessageBubble extends StatelessWidget {
     );
   }
 
+  bool _isStickerMessage(String value) {
+    return Sa7biHeroChatSticker.tryParse(value) != null ||
+        Sa7biSticker.tryParse(value) != null;
+  }
+
   Widget _buildBubble(BuildContext context, String safeText) {
     final bubbleColor = isUser ? theme.userBubble : theme.aiBubble;
 
@@ -79,10 +86,10 @@ class ChatMessageBubble extends StatelessWidget {
         ? theme.primary.withValues(alpha: 0.30)
         : theme.secondary.withValues(alpha: 0.20);
 
+    final isSticker = _isStickerMessage(safeText);
+
     return Container(
-      constraints: const BoxConstraints(
-        maxWidth: 340,
-      ),
+      constraints: const BoxConstraints(maxWidth: 340),
       padding: const EdgeInsets.symmetric(
         horizontal: 11,
         vertical: 8,
@@ -118,7 +125,12 @@ class ChatMessageBubble extends StatelessWidget {
           ],
           if (safeText.isNotEmpty) ...[
             if (imageBytes != null) const SizedBox(height: 6),
-            _buildText(safeText),
+            if (isSticker)
+              Sa7biHeroChatStickerMessageView(
+                messageText: safeText,
+              )
+            else
+              _buildText(safeText),
           ],
           if (isLoading) ...[
             const SizedBox(height: 7),
@@ -232,7 +244,10 @@ class ChatMessageBubble extends StatelessWidget {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 4,
+                    ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
