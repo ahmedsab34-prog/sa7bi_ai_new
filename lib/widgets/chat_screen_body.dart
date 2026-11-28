@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 
 import '../services/chat_controller.dart';
@@ -9,9 +10,9 @@ import 'chat_message_list.dart';
 import 'chat_status_header.dart';
 import 'credits_status.dart';
 import 'rewarded_ad_button.dart';
+import 'sa7bi_hero_sticker_kit.dart';
 
-/// جسم شاشة المحادثة. الشخصية موجودة بالفعل في الزر العائم العام،
-/// لذلك لا يتم إنشاء عارض 3D كبير داخل المحادثة أو حجز مساحة له.
+/// جسم شاشة المحادثة مع ربط ملصقات HERO بالمحادثة نفسها.
 class ChatScreenBody extends StatelessWidget {
   final ChatController chatController;
   final ProfileService profileService;
@@ -62,6 +63,26 @@ class ChatScreenBody extends StatelessWidget {
     required this.onClear,
   });
 
+  Future<void> _pickSticker(BuildContext context) async {
+    if (!enabled || chatController.isLoading) return;
+
+    final token = await Sa7biHeroStickerPicker.show(context);
+
+    if (!context.mounted ||
+        token == null ||
+        token.trim().isEmpty ||
+        !enabled ||
+        chatController.isLoading) {
+      return;
+    }
+
+    // إرسال الملصق كرسالة محلية، دون طلب رد AI أو خصم رصيد.
+    await chatController.addTextMessage(
+      text: token,
+      isUser: true,
+    );
+  }
+
   Future<void> _showCreditsPanel(
     BuildContext context, {
     required bool showReward,
@@ -72,7 +93,9 @@ class ChatScreenBody extends StatelessWidget {
       isScrollControlled: true,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(22),
+        ),
       ),
       builder: (sheetContext) {
         return Directionality(
@@ -137,7 +160,8 @@ class ChatScreenBody extends StatelessWidget {
                   title: title,
                   topic: safeTopic,
                   isLoading: chatController.isLoading,
-                  canClear: messages.isNotEmpty && !chatController.isLoading,
+                  canClear: messages.isNotEmpty &&
+                      !chatController.isLoading,
                   onClear: chatController.isLoading ? null : onClear,
                   showTitle: false,
                 ),
@@ -175,8 +199,13 @@ class ChatScreenBody extends StatelessWidget {
                   onVideo: !enabled ? null : onVideo,
                   onVoice: !enabled ? null : onVoice,
                   onText: !enabled ? null : onText,
-                  onSpeechToText: !enabled ? null : onSpeechToText,
-                  onImageGeneration: !enabled ? null : onImageGeneration,
+                  onSpeechToText:
+                      !enabled ? null : onSpeechToText,
+                  onImageGeneration:
+                      !enabled ? null : onImageGeneration,
+                  onSticker: !enabled
+                      ? null
+                      : () => _pickSticker(context),
                   onCredits: !enabled
                       ? null
                       : () => _showCreditsPanel(
