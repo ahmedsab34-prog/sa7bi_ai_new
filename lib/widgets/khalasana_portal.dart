@@ -3,8 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'sa7bi_hero_3d.dart';
 
-/// أيقونة HERO المصغّرة لفتح خلصانة.
-/// تستخدم شخصية HERO الرئيسية نفسها داخل إطار زجاجي لامع.
+/// بوابة خلصانة العائمة، وتعرض شخصية HERO الأصلية من ملف GLB.
 class KhalasanaPortal extends StatefulWidget {
   const KhalasanaPortal({
     super.key,
@@ -18,8 +17,9 @@ class KhalasanaPortal extends StatefulWidget {
 }
 
 class _KhalasanaPortalState extends State<KhalasanaPortal> {
-  static const double _width = 52;
-  static const double _height = 64;
+  // مساحة أكبر حتى يظهر الوجه والدرع بوضوح.
+  static const double _width = 76;
+  static const double _height = 92;
 
   Offset _dragOffset = Offset.zero;
 
@@ -64,7 +64,7 @@ class _KhalasanaPortalState extends State<KhalasanaPortal> {
             height: _height,
             child: Container(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(17),
+                borderRadius: BorderRadius.circular(21),
                 gradient: const LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
@@ -77,29 +77,29 @@ class _KhalasanaPortalState extends State<KhalasanaPortal> {
                   stops: [0.0, 0.28, 0.72, 1.0],
                 ),
                 border: Border.all(
-                  color: const Color(0xAA8CE5FF),
-                  width: 1.2,
+                  color: const Color(0xCC8CE5FF),
+                  width: 1.35,
                 ),
                 boxShadow: const [
                   BoxShadow(
-                    color: Color(0x55000000),
-                    blurRadius: 13,
-                    offset: Offset(0, 5),
+                    color: Color(0x66000000),
+                    blurRadius: 16,
+                    offset: Offset(0, 6),
                   ),
                   BoxShadow(
-                    color: Color(0x4472D7FF),
-                    blurRadius: 13,
+                    color: Color(0x5572D7FF),
+                    blurRadius: 15,
                     spreadRadius: 1,
                   ),
                   BoxShadow(
                     color: Color(0x33A9E9FF),
-                    blurRadius: 5,
+                    blurRadius: 6,
                     spreadRadius: -1,
                   ),
                 ],
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(20),
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
@@ -114,20 +114,20 @@ class _KhalasanaPortalState extends State<KhalasanaPortal> {
 
                     // انعكاس زجاجي علوي.
                     Positioned(
-                      top: -19,
-                      left: -17,
+                      top: -22,
+                      left: -18,
                       child: IgnorePointer(
                         child: Transform.rotate(
                           angle: -0.48,
                           child: Container(
-                            width: 39,
-                            height: 82,
+                            width: 48,
+                            height: 110,
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(30),
                               gradient: LinearGradient(
                                 colors: [
-                                  Colors.white.withValues(alpha: 0.22),
-                                  Colors.white.withValues(alpha: 0.035),
+                                  Colors.white.withValues(alpha: 0.24),
+                                  Colors.white.withValues(alpha: 0.045),
                                   Colors.transparent,
                                 ],
                               ),
@@ -137,20 +137,20 @@ class _KhalasanaPortalState extends State<KhalasanaPortal> {
                       ),
                     ),
 
-                    // إضاءة خفيفة على الحافة السفلية.
+                    // خط ذهبي سفلي.
                     Positioned(
-                      left: 7,
-                      right: 7,
-                      bottom: 3,
+                      left: 9,
+                      right: 9,
+                      bottom: 4,
                       child: Container(
-                        height: 2.5,
+                        height: 3,
                         decoration: BoxDecoration(
                           color: const Color(0xFFFFD76A),
                           borderRadius: BorderRadius.circular(4),
                           boxShadow: const [
                             BoxShadow(
-                              color: Color(0xAAFFD76A),
-                              blurRadius: 7,
+                              color: Color(0xCCFFD76A),
+                              blurRadius: 8,
                               spreadRadius: 0.5,
                             ),
                           ],
@@ -158,20 +158,20 @@ class _KhalasanaPortalState extends State<KhalasanaPortal> {
                       ),
                     ),
 
-                    // لمعة جانبية رفيعة.
+                    // لمعة جانبية.
                     Positioned(
-                      top: 8,
-                      right: 3,
-                      bottom: 9,
+                      top: 10,
+                      right: 4,
+                      bottom: 12,
                       child: Container(
-                        width: 1,
+                        width: 1.2,
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(3),
                           gradient: LinearGradient(
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
                             colors: [
-                              Colors.white.withValues(alpha: 0.55),
+                              Colors.white.withValues(alpha: 0.6),
                               Colors.white.withValues(alpha: 0.04),
                               Colors.transparent,
                             ],
