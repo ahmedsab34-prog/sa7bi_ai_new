@@ -1,13 +1,14 @@
+
 import 'dart:convert';
 
 enum Sa7biHeroChatStickerType {
   animatedGif,
   threeDimensional,
+  staticImage,
 }
 
-/// A compact, versioned message token for stickers made from the original
-/// Sa7bi AI character. The actual GLB stays in the app bundle; messages carry
-/// only a validated sticker ID, so no GLB upload or Worker route is required.
+/// رسالة ملصق تحمل رقم الملصق فقط.
+/// لا يتم رفع ملف GIF أو GLB إلى الخادم.
 class Sa7biHeroChatSticker {
   const Sa7biHeroChatSticker({
     required this.id,
@@ -33,9 +34,11 @@ class Sa7biHeroChatSticker {
       'version': 1,
       'stickerId': id,
     });
+
     final encoded = base64Url
         .encode(utf8.encode(payload))
         .replaceAll('=', '');
+
     return '$messagePrefix$encoded';
   }
 
@@ -47,11 +50,18 @@ class Sa7biHeroChatSticker {
 
     try {
       final decoded = jsonDecode(
-        utf8.decode(base64Url.decode(base64Url.normalize(encoded))),
+        utf8.decode(
+          base64Url.decode(base64Url.normalize(encoded)),
+        ),
       );
-      if (decoded is! Map || decoded['version'] != 1) return null;
+
+      if (decoded is! Map || decoded['version'] != 1) {
+        return null;
+      }
+
       final id = decoded['stickerId'];
       if (id is! String) return null;
+
       return Sa7biHeroChatStickerCatalog.byId[id];
     } catch (_) {
       return null;
@@ -62,8 +72,7 @@ class Sa7biHeroChatSticker {
 class Sa7biHeroChatStickerCatalog {
   Sa7biHeroChatStickerCatalog._();
 
-  // The nine GIFs were uploaded to assets/3d. Keep these exact filenames;
-  // several have a (3) suffix because GitHub preserved duplicate uploads.
+  /// ملصقات HERO المتحركة الموجودة بالفعل في assets/3d.
   static const List<Sa7biHeroChatSticker> animatedGifs =
       <Sa7biHeroChatSticker>[
     Sa7biHeroChatSticker(
@@ -122,8 +131,7 @@ class Sa7biHeroChatStickerCatalog {
     ),
   ];
 
-  /// These IDs open the bundled GLB in an on-demand full-screen viewer.
-  /// No second WebView is kept alive in the message list.
+  /// اختيارات تعرض GIF الموجودة، مع الاحتفاظ بأسماء حركات GLB.
   static const List<Sa7biHeroChatSticker> threeDimensional =
       <Sa7biHeroChatSticker>[
     Sa7biHeroChatSticker(
@@ -191,11 +199,23 @@ class Sa7biHeroChatStickerCatalog {
     ),
   ];
 
+  /// صورة المؤسس المضافة بالفعل إلى pubspec.yaml.
+  static const List<Sa7biHeroChatSticker> founderPortraits =
+      <Sa7biHeroChatSticker>[
+    Sa7biHeroChatSticker(
+      id: 'founder_portrait',
+      title: 'مؤسس صاحبي AI',
+      assetPath: 'file_00000000b58881f4b9d70abfa1298442.png',
+      type: Sa7biHeroChatStickerType.staticImage,
+    ),
+  ];
+
   static final List<Sa7biHeroChatSticker> all =
       List<Sa7biHeroChatSticker>.unmodifiable(
     <Sa7biHeroChatSticker>[
       ...animatedGifs,
       ...threeDimensional,
+      ...founderPortraits,
     ],
   );
 
