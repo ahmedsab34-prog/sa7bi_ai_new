@@ -1,4 +1,3 @@
-
 import {
   json,
   firstMatch,
@@ -6,24 +5,37 @@ import {
   extractNewsImage,
 } from "../utils.js";
 
-const BACKEND_VERSION = "6.4.1";
+const BACKEND_VERSION = "6.4.2";
 const MAX_ITEMS = 40;
 const MAX_NEWS_AGE_DAYS = 7;
+const FALLBACK_NEWS_AGE_DAYS = 30;
+const MIN_RECENT_ITEMS_BEFORE_FALLBACK = 10;
 const MAX_FUTURE_SKEW_MS = 24 * 60 * 60 * 1000;
-const RSS_TIMEOUT_MS = 6500;
-const USER_AGENT = "Sa7bi-AI-News/6.4.1";
+const RSS_TIMEOUT_MS = 8000;
+const USER_AGENT = "Sa7bi-AI-News/6.4.2";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function decodeXml(value) {
   return String(value || "")
-    .replace(/^<!\[CDATA\[/i, "")
-    .replace(/\]\]>$/i, "")
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/gi, "$1")
     .replace(/&amp;/gi, "&")
     .replace(/&quot;/gi, '"')
     .replace(/&#39;/gi, "'")
     .replace(/&apos;/gi, "'")
     .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">");
+    .replace(/&gt;/gi, ">")
+    .replace(/&#(\d+);/g, (_, value) => {
+      const point = Number(value);
+      return Number.isFinite(point) && point >= 0 && point <= 0x10ffff
+        ? String.fromCodePoint(point)
+        : "";
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, value) => {
+      const point = Number.parseInt(value, 16);
+      return Number.isFinite(point) && point >= 0 && point <= 0x10ffff
+        ? String.fromCodePoint(point)
+        : "";
+    });
 }
 
 function cleanUrl(value) {
@@ -32,33 +44,16 @@ function cleanUrl(value) {
 
   try {
     const uri = new URL(raw);
-
-    if (
-      uri.protocol !== "https:" &&
-      uri.protocol !== "http:"
-    ) {
+    if ((uri.protocol !== "https:" && uri.protocol !== "http:") || uri.username || uri.password) {
       return "";
     }
 
     uri.hash = "";
-
     for (const key of [...uri.searchParams.keys()]) {
       const lower = key.toLowerCase();
-
       if (
         lower.startsWith("utm_") ||
-        [
-          "fbclid",
-          "gclid",
-          "dclid",
-          "mc_cid",
-          "mc_eid",
-          "igshid",
-          "ref",
-          "ref_src",
-          "source",
-          "si",
-        ].includes(lower)
+        ["fbclid", "gclid", "dclid", "mc_cid", "mc_eid", "igshid", "ref", "ref_src", "source", "si"].includes(lower)
       ) {
         uri.searchParams.delete(key);
       }
@@ -74,16 +69,18 @@ function cleanUrl(value) {
   }
 }
 
-function parsePublishedDate(value) {
+export function parsePublishedDate(value) {
   const raw = String(value || "").trim();
-
   if (!raw) return null;
 
-  const timestamp = Date.parse(raw);
+  if (/^\d{10,13}$/.test(raw)) {
+    const numeric = Number(raw);
+    const timestamp = raw.length === 10 ? numeric * 1000 : numeric;
+    return Number.isFinite(timestamp) ? timestamp : null;
+  }
 
-  return Number.isFinite(timestamp)
-    ? timestamp
-    : null;
+  const timestamp = Date.parse(raw);
+  return Number.isFinite(timestamp) ? timestamp : null;
 }
 
 function normalizeTitle(value) {
@@ -98,53 +95,44 @@ function normalizeTitle(value) {
     .trim();
 }
 
-export function parseRssItems(
-  xml,
-  fallbackSource = "News",
-) {
-  const blocks =
-    String(xml || "").match(
-      /<item\b[\s\S]*?<\/item>/gi,
-    ) || [];
+function extractBlockLink(block) {
+  const textLink = firstMatch(block, [
+    /<link\b[^>]*>([\s\S]*?)<\/link>/i,
+    /<guid\b[^>]*>([\s\S]*?)<\/guid>/i,
+  ]);
+  if (textLink) return textLink;
 
+  // Atom feeds often place the target URL in a link href attribute.
+  const href = String(block || "").match(/<link\b[^>]*\bhref=["']([^"']+)["'][^>]*\/?\s*>/i);
+  return href?.[1] ? decodeXml(href[1]) : "";
+}
+
+export function parseRssItems(xml, fallbackSource = "News") {
+  // Accept classic RSS <item> and Atom <entry> blocks.
+  const blocks = String(xml || "").match(/<(item|entry)\b[\s\S]*?<\/\1>/gi) || [];
   const items = [];
 
   for (const block of blocks) {
-    const title = stripHtml(
-      firstMatch(block, [
-        /<title[^>]*>([\s\S]*?)<\/title>/i,
-      ]),
-    );
-
-    const link = cleanUrl(
-      firstMatch(block, [
-        /<link[^>]*>([\s\S]*?)<\/link>/i,
-        /<guid[^>]*>([\s\S]*?)<\/guid>/i,
-      ]),
-    );
-
-    const pubDate = decodeXml(
-      firstMatch(block, [
-        /<pubDate[^>]*>([\s\S]*?)<\/pubDate>/i,
-        /<published[^>]*>([\s\S]*?)<\/published>/i,
-        /<updated[^>]*>([\s\S]*?)<\/updated>/i,
-        /<dc:date[^>]*>([\s\S]*?)<\/dc:date>/i,
-      ]),
-    ).trim();
-
+    const title = stripHtml(firstMatch(block, [
+      /<title\b[^>]*>([\s\S]*?)<\/title>/i,
+    ]));
+    const link = cleanUrl(extractBlockLink(block));
+    const pubDate = decodeXml(firstMatch(block, [
+      /<pubDate\b[^>]*>([\s\S]*?)<\/pubDate>/i,
+      /<dc:date\b[^>]*>([\s\S]*?)<\/dc:date>/i,
+      /<published\b[^>]*>([\s\S]*?)<\/published>/i,
+      /<updated\b[^>]*>([\s\S]*?)<\/updated>/i,
+      /<date\b[^>]*>([\s\S]*?)<\/date>/i,
+    ])).trim();
     const description = firstMatch(block, [
-      /<description[^>]*>([\s\S]*?)<\/description>/i,
-      /<summary[^>]*>([\s\S]*?)<\/summary>/i,
-      /<content[^>]*>([\s\S]*?)<\/content>/i,
+      /<description\b[^>]*>([\s\S]*?)<\/description>/i,
+      /<summary\b[^>]*>([\s\S]*?)<\/summary>/i,
+      /<content:encoded\b[^>]*>([\s\S]*?)<\/content:encoded>/i,
+      /<content\b[^>]*>([\s\S]*?)<\/content>/i,
     ]);
-
-    const source =
-      stripHtml(
-        firstMatch(block, [
-          /<(?:news:)?source[^>]*>([\s\S]*?)<\/(?:news:)?source>/i,
-        ]),
-      ) || fallbackSource;
-
+    const source = stripHtml(firstMatch(block, [
+      /<(?:news:)?source\b[^>]*>([\s\S]*?)<\/(?:news:)?source>/i,
+    ])) || fallbackSource;
     const image = extractNewsImage(block) || "";
 
     if (!title || !link) continue;
@@ -154,9 +142,7 @@ export function parseRssItems(
       title: title.trim(),
       link,
       pubDate,
-      description: stripHtml(
-        decodeXml(description || ""),
-      ),
+      description: stripHtml(decodeXml(description || "")),
       image,
       imageUrl: image,
       source: String(source).trim() || fallbackSource,
@@ -171,74 +157,79 @@ async function fetchRssFeed(url) {
     method: "GET",
     headers: {
       "User-Agent": USER_AGENT,
-      Accept:
-        "application/rss+xml, application/xml, text/xml, */*",
+      Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
       "Cache-Control": "no-cache, no-store, max-age=0",
       Pragma: "no-cache",
     },
     redirect: "follow",
     signal: AbortSignal.timeout(RSS_TIMEOUT_MS),
+    // Do not reuse an edge-cached copy of an RSS feed on refresh.
+    cf: { cacheTtl: 0 },
   });
 
   if (!response.ok) {
     throw new Error(`RSS_HTTP_${response.status}`);
   }
 
-  return response.text();
+  const body = await response.text();
+  if (!body.trim()) throw new Error("RSS_EMPTY_BODY");
+  return body;
 }
 
-async function fetchFeedsInParallel(
-  feeds,
-  sourceName,
-) {
-  const results = await Promise.allSettled(
-    feeds.map(async (url) => {
-      const xml = await fetchRssFeed(url);
-      return parseRssItems(xml, sourceName);
-    }),
-  );
+function sourceHost(url) {
+  try {
+    return new URL(url).hostname;
+  } catch (_) {
+    return "unknown";
+  }
+}
+
+async function fetchFeedGroup(feeds, fallbackSource) {
+  const results = await Promise.allSettled(feeds.map(async (feed) => {
+    const url = typeof feed === "string" ? feed : feed.url;
+    const source = typeof feed === "string" ? fallbackSource : (feed.source || fallbackSource);
+    const xml = await fetchRssFeed(url);
+    const items = parseRssItems(xml, source);
+    return { url, source, items };
+  }));
 
   const items = [];
+  const sources = [];
 
-  for (const result of results) {
+  for (let index = 0; index < results.length; index++) {
+    const result = results[index];
+    const feed = feeds[index];
+    const url = typeof feed === "string" ? feed : feed.url;
+    const source = typeof feed === "string" ? fallbackSource : (feed.source || fallbackSource);
+
     if (result.status === "fulfilled") {
-      items.push(...result.value);
+      items.push(...result.value.items);
+      sources.push({
+        source: result.value.source,
+        host: sourceHost(result.value.url),
+        ok: result.value.items.length > 0,
+        itemCount: result.value.items.length,
+        error: result.value.items.length > 0 ? null : "RSS_NO_ITEMS",
+      });
+    } else {
+      const reason = result.reason;
+      sources.push({
+        source,
+        host: sourceHost(url),
+        ok: false,
+        itemCount: 0,
+        error: reason?.message || "RSS_FETCH_FAILED",
+      });
     }
   }
 
-  return items;
+  return { items, sources };
 }
 
-// مصادر RSS عربية مباشرة تعمل كمصدر ثالث مستقل عن Google News وBing.
 const ARABIC_FALLBACK_FEEDS = Object.freeze([
-  {
-    url: "https://feeds.bbci.co.uk/arabic/rss.xml",
-    source: "BBC News عربي",
-  },
-  {
-    url: "https://www.youm7.com/rss/SectionRss?SectionID=97",
-    source: "اليوم السابع",
-  },
+  { url: "https://feeds.bbci.co.uk/arabic/rss.xml", source: "BBC News عربي" },
+  { url: "https://www.youm7.com/rss/SectionRss?SectionID=97", source: "اليوم السابع" },
 ]);
-
-async function fetchArabicFallbackNews() {
-  const results = await Promise.allSettled(
-    ARABIC_FALLBACK_FEEDS.map(async (feed) => {
-      const xml = await fetchRssFeed(feed.url);
-      return parseRssItems(xml, feed.source);
-    }),
-  );
-
-  const successfulResults = results.filter(
-    (result) => result.status === "fulfilled",
-  );
-
-  if (successfulResults.length === 0) {
-    throw new Error("ARABIC_RSS_SOURCES_UNAVAILABLE");
-  }
-
-  return successfulResults.flatMap((result) => result.value);
-}
 
 const CATEGORY_QUERIES = Object.freeze({
   sports: [
@@ -263,83 +254,62 @@ const CATEGORY_LABELS = Object.freeze({
 
 function categoryFeedUrls(category, provider) {
   const queries = CATEGORY_QUERIES[category] || [];
+  return queries.map((query) => ({
+    url: provider === "google"
+      ? `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=ar&gl=EG&ceid=EG:ar`
+      : `https://www.bing.com/news/search?q=${encodeURIComponent(query)}&format=rss&setlang=ar`,
+    source: CATEGORY_LABELS[category],
+  }));
+}
 
-  return queries.map((query) => provider === "google"
-    ? `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=ar&gl=EG&ceid=EG:ar`
-    : `https://www.bing.com/news/search?q=${encodeURIComponent(query)}&format=rss&setlang=ar`);
+function googleFeeds(category = null) {
+  if (category && Object.prototype.hasOwnProperty.call(CATEGORY_QUERIES, category)) {
+    return categoryFeedUrls(category, "google");
+  }
+  return [
+    "https://news.google.com/rss?hl=ar&gl=EG&ceid=EG:ar",
+    "https://news.google.com/rss/search?q=%D9%85%D8%B5%D8%B1&hl=ar&gl=EG&ceid=EG:ar",
+    "https://news.google.com/rss/search?q=%D8%AA%D9%83%D9%86%D9%88%D9%84%D9%88%D8%AC%D9%8A%D8%A7&hl=ar&gl=EG&ceid=EG:ar",
+  ];
+}
+
+function bingFeeds(category = null) {
+  if (category && Object.prototype.hasOwnProperty.call(CATEGORY_QUERIES, category)) {
+    return categoryFeedUrls(category, "bing");
+  }
+  return [
+    "https://www.bing.com/news/search?q=Egypt&format=rss&setlang=ar",
+    "https://www.bing.com/news/search?q=Egypt%20technology&format=rss&setlang=ar",
+    "https://www.bing.com/news/search?q=Egypt%20AI&format=rss&setlang=ar",
+  ];
 }
 
 export async function fetchGoogleNews(category = null) {
-  if (
-    category &&
-    Object.prototype.hasOwnProperty.call(CATEGORY_QUERIES, category)
-  ) {
-    return fetchFeedsInParallel(
-      categoryFeedUrls(category, "google"),
-      CATEGORY_LABELS[category],
-    );
-  }
-
-  return fetchFeedsInParallel(
-    [
-      "https://news.google.com/rss?hl=ar&gl=EG&ceid=EG:ar",
-      "https://news.google.com/rss/search?q=%D9%85%D8%B5%D8%B1&hl=ar&gl=EG&ceid=EG:ar",
-      "https://news.google.com/rss/search?q=%D8%AA%D9%83%D9%86%D9%88%D9%84%D9%88%D8%AC%D9%8A%D8%A7&hl=ar&gl=EG&ceid=EG:ar",
-    ],
-    "Google News",
-  );
+  return (await fetchFeedGroup(googleFeeds(category), category ? CATEGORY_LABELS[category] : "Google News")).items;
 }
 
 export async function fetchBingNews(category = null) {
-  if (
-    category &&
-    Object.prototype.hasOwnProperty.call(CATEGORY_QUERIES, category)
-  ) {
-    return fetchFeedsInParallel(
-      categoryFeedUrls(category, "bing"),
-      CATEGORY_LABELS[category],
-    );
-  }
-
-  return fetchFeedsInParallel(
-    [
-      "https://www.bing.com/news/search?q=Egypt&format=rss&setlang=ar",
-      "https://www.bing.com/news/search?q=Egypt%20technology&format=rss&setlang=ar",
-      "https://www.bing.com/news/search?q=Egypt%20AI&format=rss&setlang=ar",
-    ],
-    "Bing News",
-  );
+  return (await fetchFeedGroup(bingFeeds(category), category ? CATEGORY_LABELS[category] : "Bing News")).items;
 }
 
-/**
- * تصفية الأخبار القديمة والمستقبلية، وإزالة التكرار،
- * وترتيب الأخبار الأحدث أولًا.
- *
- * الأخبار التي لا يحمل مصدرها تاريخ نشر تظل موجودة،
- * لكنها تظهر بعد الأخبار ذات التاريخ المعروف.
- */
-export function filterAndNormalizeItems(
-  input,
-  {
-    now = Date.now(),
-    maxAgeDays = MAX_NEWS_AGE_DAYS,
-  } = {},
-) {
-  const currentTime = Number.isFinite(now)
-    ? now
-    : Date.now();
+export async function fetchArabicFallbackNews() {
+  const result = await fetchFeedGroup(ARABIC_FALLBACK_FEEDS, "الأخبار العربية");
+  if (result.sources.every((source) => !source.ok)) {
+    throw new Error("ARABIC_RSS_SOURCES_UNAVAILABLE");
+  }
+  return result.items;
+}
 
-  const safeAgeDays =
-    Number.isFinite(maxAgeDays) && maxAgeDays > 0
-      ? maxAgeDays
-      : MAX_NEWS_AGE_DAYS;
-
-  const cutoff =
-    currentTime - safeAgeDays * DAY_MS;
-
-  const futureLimit =
-    currentTime + MAX_FUTURE_SKEW_MS;
-
+export function filterAndNormalizeItems(input, {
+  now = Date.now(),
+  maxAgeDays = MAX_NEWS_AGE_DAYS,
+} = {}) {
+  const currentTime = Number.isFinite(now) ? now : Date.now();
+  const safeAgeDays = Number.isFinite(maxAgeDays) && maxAgeDays > 0
+    ? maxAgeDays
+    : MAX_NEWS_AGE_DAYS;
+  const cutoff = currentTime - safeAgeDays * DAY_MS;
+  const futureLimit = currentTime + MAX_FUTURE_SKEW_MS;
   const byLink = new Set();
   const byTitle = new Set();
   const cleaned = [];
@@ -350,119 +320,63 @@ export function filterAndNormalizeItems(
     undatedKept: 0,
   };
 
-  for (const item of input) {
-    const title = String(item.title || "").trim();
-    const link = cleanUrl(item.link);
+  for (const item of Array.isArray(input) ? input : []) {
+    const title = String(item?.title || "").trim();
+    const link = cleanUrl(item?.link);
     const titleKey = normalizeTitle(title);
+    if (!title || !link || !titleKey) continue;
 
-    if (!title || !link || !titleKey) {
-      continue;
-    }
-
-    const publishedAt =
-      parsePublishedDate(item.pubDate);
-
-    if (
-      publishedAt != null &&
-      publishedAt < cutoff
-    ) {
+    const publishedAt = parsePublishedDate(item?.pubDate);
+    if (publishedAt != null && publishedAt < cutoff) {
       stats.staleDiscarded++;
       continue;
     }
-
-    if (
-      publishedAt != null &&
-      publishedAt > futureLimit
-    ) {
+    if (publishedAt != null && publishedAt > futureLimit) {
       stats.futureDiscarded++;
       continue;
     }
-
-    if (
-      byLink.has(link) ||
-      byTitle.has(titleKey)
-    ) {
-      continue;
-    }
+    if (byLink.has(link) || byTitle.has(titleKey)) continue;
 
     byLink.add(link);
     byTitle.add(titleKey);
-
-    if (publishedAt == null) {
-      stats.undatedKept++;
-    }
+    if (publishedAt == null) stats.undatedKept++;
 
     cleaned.push({
       ...item,
       id: link,
       title,
       link,
-      source:
-        String(item.source || "الأخبار").trim() ||
-        "الأخبار",
-      pubDate: String(item.pubDate || "").trim(),
-      description:
-        String(item.description || "").trim(),
-      image: String(
-        item.image || item.imageUrl || "",
-      ).trim(),
-      imageUrl: String(
-        item.imageUrl || item.image || "",
-      ).trim(),
+      source: String(item?.source || "الأخبار").trim() || "الأخبار",
+      pubDate: String(item?.pubDate || "").trim(),
+      description: String(item?.description || "").trim(),
+      image: String(item?.image || item?.imageUrl || "").trim(),
+      imageUrl: String(item?.imageUrl || item?.image || "").trim(),
       _publishedAt: publishedAt,
     });
   }
 
   cleaned.sort((a, b) => {
-    if (
-      a._publishedAt == null &&
-      b._publishedAt != null
-    ) {
-      return 1;
-    }
-
-    if (
-      a._publishedAt != null &&
-      b._publishedAt == null
-    ) {
-      return -1;
-    }
-
-    if (
-      a._publishedAt != null &&
-      b._publishedAt != null
-    ) {
+    if (a._publishedAt == null && b._publishedAt != null) return 1;
+    if (a._publishedAt != null && b._publishedAt == null) return -1;
+    if (a._publishedAt != null && b._publishedAt != null) {
       return b._publishedAt - a._publishedAt;
     }
-
     return 0;
   });
 
-  const limited = cleaned
-    .slice(0, MAX_ITEMS)
-    .map(({ _publishedAt, ...item }) => item);
-
-  const latestTimestamp =
-    cleaned.find(
-      (item) => item._publishedAt != null,
-    )?._publishedAt ?? null;
+  const latestTimestamp = cleaned.find((item) => item._publishedAt != null)?._publishedAt ?? null;
+  const limited = cleaned.slice(0, MAX_ITEMS).map(({ _publishedAt, ...item }) => item);
 
   return {
     items: limited,
     stats: {
       ...stats,
       maxAgeDays: safeAgeDays,
-      latestPublishedAt:
-        latestTimestamp == null
-          ? null
-          : new Date(latestTimestamp).toISOString(),
+      latestPublishedAt: latestTimestamp == null ? null : new Date(latestTimestamp).toISOString(),
     },
   };
 }
 
-/**
- * نفس الدالة القديمة للتوافق مع أي مستهلك آخر.
- */
 export function normalizeAndSortItems(input) {
   return filterAndNormalizeItems(input).items;
 }
@@ -472,179 +386,156 @@ export async function fetchAllNewsWithStats({
   maxAgeDays = MAX_NEWS_AGE_DAYS,
   category = null,
 } = {}) {
-  const requests = [
-    fetchGoogleNews(category),
-    fetchBingNews(category),
+  const groupRequests = [
+    fetchFeedGroup(googleFeeds(category), category ? CATEGORY_LABELS[category] : "Google News"),
+    fetchFeedGroup(bingFeeds(category), category ? CATEGORY_LABELS[category] : "Bing News"),
   ];
+  if (!category) groupRequests.push(fetchFeedGroup(ARABIC_FALLBACK_FEEDS, "الأخبار العربية"));
 
-  // التصنيفات تستمر باستخدام خلاصات Google/Bing المخصصة لها.
-  // الأخبار العامة تحصل كذلك على مسار RSS عربي مستقل.
-  if (!category) {
-    requests.push(fetchArabicFallbackNews());
+  const settled = await Promise.allSettled(groupRequests);
+  const items = [];
+  const sourceStatus = [];
+
+  for (const result of settled) {
+    if (result.status === "fulfilled") {
+      items.push(...result.value.items);
+      sourceStatus.push(...result.value.sources);
+    } else {
+      sourceStatus.push({
+        source: "مجموعة مصادر الأخبار",
+        host: "unknown",
+        ok: false,
+        itemCount: 0,
+        error: result.reason?.message || "RSS_GROUP_FAILED",
+      });
+    }
   }
 
-  const results = await Promise.allSettled(requests);
+  const recent = filterAndNormalizeItems(items, { now, maxAgeDays });
+  let selected = recent;
+  let usedOlderFallback = false;
 
-  const googleResult = results[0];
-  const bingResult = results[1];
-  const arabicResult = results[2];
-
-  const google =
-    googleResult.status === "fulfilled"
-      ? googleResult.value
-      : [];
-
-  const bing =
-    bingResult.status === "fulfilled"
-      ? bingResult.value
-      : [];
-
-  const arabic =
-    arabicResult?.status === "fulfilled"
-      ? arabicResult.value
-      : [];
-
-  const rawItems = [...google, ...bing, ...arabic];
-
-  const normalized = filterAndNormalizeItems(
-    rawItems,
-    {
+  if (recent.items.length < MIN_RECENT_ITEMS_BEFORE_FALLBACK && FALLBACK_NEWS_AGE_DAYS > maxAgeDays) {
+    const fallback = filterAndNormalizeItems(items, {
       now,
-      maxAgeDays,
-    },
-  );
+      maxAgeDays: FALLBACK_NEWS_AGE_DAYS,
+    });
+    if (fallback.items.length > recent.items.length) {
+      selected = fallback;
+      usedOlderFallback = true;
+    }
+  }
 
-  const failedSources =
-    Number(googleResult.status === "rejected") +
-    Number(bingResult.status === "rejected") +
-    Number(
-      arabicResult != null &&
-      arabicResult.status === "rejected",
-    );
+  const cutoff = now - maxAgeDays * DAY_MS;
+  const olderFallbackItems = usedOlderFallback
+    ? selected.items.filter((item) => {
+        const date = parsePublishedDate(item.pubDate);
+        return date != null && date < cutoff;
+      }).length
+    : 0;
 
   return {
-    ...normalized,
-    rawCount: rawItems.length,
-    failedSources,
+    ...selected,
+    rawCount: items.length,
+    failedSources: sourceStatus.filter((source) => !source.ok).length,
+    sourceStatus,
+    usedOlderFallback,
+    olderFallbackItems,
+    recentWindowDays: maxAgeDays,
+    fallbackWindowDays: FALLBACK_NEWS_AGE_DAYS,
   };
 }
 
-/**
- * يحافظ على واجهة fetchAllNews القديمة.
- */
 export async function fetchAllNews(options) {
-  const result = await fetchAllNewsWithStats(options);
-  return result.items;
+  return (await fetchAllNewsWithStats(options)).items;
 }
 
 export async function handleNews(request = null) {
   const requestUrl = request ? new URL(request.url) : null;
-  const requestedCategory =
-    requestUrl?.searchParams.get("category")?.trim().toLowerCase() || null;
+  const requestedCategory = requestUrl?.searchParams.get("category")?.trim().toLowerCase() || null;
+  const noStoreHeaders = { "Cache-Control": "no-store, max-age=0" };
 
-  if (
-    requestedCategory &&
-    !Object.prototype.hasOwnProperty.call(
-      CATEGORY_QUERIES,
-      requestedCategory,
-    )
-  ) {
-    return json(
-      {
-        ok: false,
-        error: "UNSUPPORTED_NEWS_CATEGORY",
-        supportedCategories: Object.keys(CATEGORY_QUERIES),
-        items: [],
-        count: 0,
-        backendVersion: BACKEND_VERSION,
-      },
-      400,
-      {
-        "Cache-Control": "no-store, max-age=0",
-      },
-    );
+  if (requestedCategory && !Object.prototype.hasOwnProperty.call(CATEGORY_QUERIES, requestedCategory)) {
+    return json({
+      ok: false,
+      error: "UNSUPPORTED_NEWS_CATEGORY",
+      supportedCategories: Object.keys(CATEGORY_QUERIES),
+      items: [],
+      count: 0,
+      backendVersion: BACKEND_VERSION,
+    }, 400, noStoreHeaders);
   }
-
-  const refreshedAt = new Date().toISOString();
 
   try {
     const result = await fetchAllNewsWithStats({ category: requestedCategory });
-
+    const refreshedAt = new Date().toISOString();
     const freshness = {
       ...result.stats,
       rawItemsReceived: result.rawCount,
-      sourceGroupsFailed: result.failedSources,
+      failedSources: result.failedSources,
+      recentWindowDays: result.recentWindowDays,
+      fallbackWindowDays: result.fallbackWindowDays,
+      usedOlderFallback: result.usedOlderFallback,
+      olderFallbackItems: result.olderFallbackItems,
     };
 
     if (!result.items.length) {
-      const noFreshNews = result.rawCount > 0;
+      const noRecentItems = result.rawCount > 0;
+      const everySourceFailed = result.sourceStatus.length > 0 && result.sourceStatus.every((source) => !source.ok);
+      const error = noRecentItems
+        ? "NO_RECENT_NEWS_AVAILABLE"
+        : everySourceFailed
+            ? "NEWS_SOURCES_UNAVAILABLE"
+            : "NEWS_FEEDS_EMPTY";
+      const message = noRecentItems
+        ? "المصادر رجّعت أخبارًا أقدم من النطاق المتاح حاليًا؛ لم نعرضها كأنها أخبار جديدة."
+        : everySourceFailed
+            ? "تعذر الوصول إلى مصادر الأخبار الآن. حاول التحديث بعد قليل."
+            : "اتصل التطبيق بالمصادر، لكنها لم تُرجع أخبارًا قابلة للعرض الآن.";
 
-      return json(
-        {
-          ok: false,
-          error: noFreshNews
-            ? "NO_FRESH_NEWS_AVAILABLE"
-            : "NEWS_SOURCES_UNAVAILABLE",
-          message: noFreshNews
-            ? "المصادر أعادت أخبارًا قديمة أو غير صالحة؛ لم نعرضها باعتبارها أخبارًا جديدة."
-            : "مصادر الأخبار غير متاحة حاليًا.",
-          items: [],
-          count: 0,
-          backendVersion: BACKEND_VERSION,
-          category: requestedCategory,
-          categoryLabel: requestedCategory ? CATEGORY_LABELS[requestedCategory] : null,
-          refreshedAt,
-          freshness,
-        },
-        502,
-        {
-          "Cache-Control": "no-store, max-age=0",
-        },
-      );
-    }
-
-    return json(
-      {
-        ok: true,
-        items: result.items,
-        count: result.items.length,
+      return json({
+        ok: false,
+        error,
+        message,
+        items: [],
+        count: 0,
         backendVersion: BACKEND_VERSION,
         category: requestedCategory,
         categoryLabel: requestedCategory ? CATEGORY_LABELS[requestedCategory] : null,
         refreshedAt,
         freshness,
-      },
-      200,
-      {
-        "Cache-Control": "no-store, max-age=0",
-      },
-    );
+        sourceStatus: result.sourceStatus,
+      }, 502, noStoreHeaders);
+    }
+
+    return json({
+      ok: true,
+      items: result.items,
+      count: result.items.length,
+      backendVersion: BACKEND_VERSION,
+      category: requestedCategory,
+      categoryLabel: requestedCategory ? CATEGORY_LABELS[requestedCategory] : null,
+      refreshedAt,
+      freshness,
+      sourceStatus: result.sourceStatus,
+    }, 200, noStoreHeaders);
   } catch (error) {
-    return json(
-      {
-        ok: false,
-        error: error?.message || "NEWS_FAILED",
-        message: "تعذر تحميل الأخبار حاليًا.",
-        items: [],
-        count: 0,
-        backendVersion: BACKEND_VERSION,
-        refreshedAt,
-      },
-      502,
-      {
-        "Cache-Control": "no-store, max-age=0",
-      },
-    );
+    return json({
+      ok: false,
+      error: error?.message || "NEWS_FAILED",
+      message: "تعذر تحميل الأخبار حاليًا.",
+      items: [],
+      count: 0,
+      backendVersion: BACKEND_VERSION,
+      refreshedAt: new Date().toISOString(),
+    }, 502, noStoreHeaders);
   }
 }
 
 export {
-  fetchRssFeed,
   normalizeTitle,
-  parsePublishedDate,
   MAX_NEWS_AGE_DAYS,
+  FALLBACK_NEWS_AGE_DAYS,
 };
 
-export default {
-  handleNews,
-};
+export default { handleNews };
