@@ -1,7 +1,8 @@
+
 // Sa7bi AI Worker entry point.
 // Preserves existing social, messaging, matchmaking,
 // invite links and tafsir-text routes.
-// Adds a hybrid R2/B2 storage adapter without changing legacy object keys.
+// Uses the B2-only storage adapter without changing legacy object keys.
 
 import worker, {
   Sa7biCredits,
@@ -30,6 +31,7 @@ import {
 } from "./content/tafsir-text.js";
 
 import { handleNews } from "./content/news.js";
+import { rejectIncompatibleApiContract } from "./api_contract.js";
 
 const ANDROID_PACKAGE_NAME = "com.example.sa7bi_ai_new";
 
@@ -166,8 +168,7 @@ export class Sa7biSocial extends BaseSa7biSocial {
   constructor(ctx, env) {
     super(ctx, env);
 
-    // Old R2 objects keep using R2. New uploads use B2 only when the
-    // SA7BI_STORAGE_PROVIDER variable is explicitly set to "b2".
+    // جميع عمليات التخزين الجديدة تمر عبر محول B2 فقط.
     this.env = {
       ...env,
       SA7BI_REELS: createStorageBucketAdapter(this, env),
@@ -340,6 +341,9 @@ export {
 
 export default {
   async fetch(request, env, ctx) {
+    const contractResponse = rejectIncompatibleApiContract(request);
+    if (contractResponse) return contractResponse;
+
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
 
