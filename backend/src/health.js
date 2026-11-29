@@ -1,3 +1,4 @@
+
 // Sa7bi AI Backend - Health & Diagnostics
 // Health reports Worker execution; service status never claims an upstream
 // service is available unless a live probe has actually been performed.
@@ -5,6 +6,7 @@
 import { json } from "./utils.js";
 import { getAIStatus } from "./ai/ai-router.js";
 import { MOONDREAM_VISION_MODEL } from "./ai/moondream-vision.js";
+import { API_CONTRACT_VERSION } from "./api_contract.js";
 
 const BACKEND_VERSION = "6.3.1";
 
@@ -32,6 +34,7 @@ export async function handleHealth(env) {
     service: "Sa7bi AI Backend",
     status: "healthy",
     backendVersion: BACKEND_VERSION,
+    apiContractVersion: API_CONTRACT_VERSION,
     sourceCommit: getSourceCommit(env),
     timestamp: new Date().toISOString(),
     ai: aiStatus,
@@ -62,6 +65,7 @@ export async function handleDiagnostics(env) {
     ok: true,
     service: "Sa7bi AI Backend",
     backendVersion: BACKEND_VERSION,
+    apiContractVersion: API_CONTRACT_VERSION,
     sourceCommit: getSourceCommit(env),
     timestamp: new Date().toISOString(),
 
@@ -245,6 +249,7 @@ export async function handleServiceStatus(env) {
     ok: true,
     service: "Sa7bi AI",
     backendVersion: BACKEND_VERSION,
+    apiContractVersion: API_CONTRACT_VERSION,
     sourceCommit: getSourceCommit(env),
 
     status: "not_checked",
