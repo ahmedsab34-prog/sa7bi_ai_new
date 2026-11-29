@@ -112,6 +112,8 @@ import {
   handleServiceStatus,
 } from "./health.js";
 
+import { rejectIncompatibleApiContract } from "./api_contract.js";
+
 const BACKEND_VERSION = "6.3.1";
 
 const DOWNLOAD_URL =
@@ -654,6 +656,9 @@ function handleRoot(env) {
 export default {
   async fetch(request, env) {
     try {
+      const contractResponse = rejectIncompatibleApiContract(request);
+      if (contractResponse) return contractResponse;
+
       if (request.method === "OPTIONS") {
         return new Response(null, {
           status: 204,
