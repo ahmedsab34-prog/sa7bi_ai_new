@@ -1,4 +1,3 @@
-
 import 'dart:async';
 import 'dart:convert';
 
@@ -37,47 +36,37 @@ class HomeScreen extends StatefulWidget {
 
 class HomeScreenState extends State<HomeScreen>
     with WidgetsBindingObserver {
-  static const String _newsCacheKey =
-      'sa7bi_home_news_cache_v1';
+  static const String _newsCacheKey = 'sa7bi_home_news_cache_v1';
+  static const String _newsCacheTimeKey = 'sa7bi_home_news_cache_time_v1';
+  static const Duration _autoRefreshInterval = Duration(minutes: 20);
+  static const Duration _newsTimeout = Duration(seconds: 25);
 
-  static const String _newsCacheTimeKey =
-      'sa7bi_home_news_cache_time_v1';
-
-  static const Duration _autoRefreshInterval =
-      Duration(minutes: 20);
-
-  static const Duration _newsTimeout =
-      Duration(seconds: 25);
+  // Worker يسمح بملء القائمة بأخبار احتياطية حتى 30 يومًا عند قلة الأخبار
+  // خلال آخر 7 أيام. نستخدم الحد نفسه هنا حتى لا تحذف الشاشة نتائج Worker.
+  static const Duration _maximumDisplayedNewsAge = Duration(days: 30);
 
   Timer? _autoRefreshTimer;
   final ScrollController _scrollController = ScrollController();
 
   List<NewsItem> _news = <NewsItem>[];
-
   bool _loading = true;
   bool _refreshing = false;
-
   String? _error;
   DateTime? _lastUpdated;
 
   @override
   void initState() {
     super.initState();
-
     WidgetsBinding.instance.addObserver(this);
 
     _autoRefreshTimer = Timer.periodic(
       _autoRefreshInterval,
       (_) {
         if (!mounted ||
-            WidgetsBinding.instance.lifecycleState !=
-                AppLifecycleState.resumed) {
+            WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
           return;
         }
-
-        unawaited(
-          _loadNews(pullToRefresh: true),
-        );
+        unawaited(_loadNews(pullToRefresh: true));
       },
     );
 
@@ -85,21 +74,15 @@ class HomeScreenState extends State<HomeScreen>
   }
 
   @override
-  void didChangeAppLifecycleState(
-    AppLifecycleState state,
-  ) {
+  void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
 
     final lastUpdate = _lastUpdated;
-
     final shouldRefresh = lastUpdate == null ||
-        DateTime.now().difference(lastUpdate) >=
-            _autoRefreshInterval;
+        DateTime.now().difference(lastUpdate) >= _autoRefreshInterval;
 
     if (shouldRefresh) {
-      unawaited(
-        _loadNews(pullToRefresh: true),
-      );
+      unawaited(_loadNews(pullToRefresh: true));
     }
   }
 
@@ -108,18 +91,16 @@ class HomeScreenState extends State<HomeScreen>
     WidgetsBinding.instance.removeObserver(this);
     _autoRefreshTimer?.cancel();
     _scrollController.dispose();
-
     super.dispose();
   }
 
   Future<void> _initializeNews() async {
     await _loadCachedNews();
-
     if (!mounted) return;
-
     await _loadNews();
   }
 
+  /// تستخدمها إشارة السحب وزر التحديث وإعادة فتح تبويب Home.
   Future<void> refreshNews() async {
     if (_scrollController.hasClients) {
       await _scrollController.animateTo(
@@ -128,29 +109,21 @@ class HomeScreenState extends State<HomeScreen>
         curve: Curves.easeOutCubic,
       );
     }
-
     await _loadNews(pullToRefresh: true);
   }
 
   bool _isFreshNews(String publishedAt) {
-    final parsed =
-        network_news.AiNewsService.parseNewsDate(publishedAt);
+    final parsed = network_news.AiNewsService.parseNewsDate(publishedAt);
 
-    // بعض مصادر RSS لا ترسل تاريخ نشر صالحًا. يحتفظ Worker بهذه
-    // الأخبار بعد الأخبار المؤرخة، لذلك لا نحذفها كلها من الصفحة الرئيسية.
-    // الأخبار المؤرخة تظل خاضعة لحد السبعة أيام ولرفض التاريخ المستقبلي.
+    // التاريخ غير المعروف لا يحذف الخبر؛ Worker أبقى هذه الأخبار بعد المؤرخة.
     if (parsed == null) return true;
 
-    final now = DateTime.now().toUtc();
-    final age = now.difference(parsed.toUtc());
-
-    return !age.isNegative &&
-        age <= const Duration(days: 7);
+    final age = DateTime.now().toUtc().difference(parsed.toUtc());
+    return !age.isNegative && age <= _maximumDisplayedNewsAge;
   }
 
   bool _isSafeHttpUrl(String value) {
     final uri = Uri.tryParse(value.trim());
-
     return uri != null &&
         uri.hasAuthority &&
         uri.host.isNotEmpty &&
@@ -161,29 +134,20 @@ class HomeScreenState extends State<HomeScreen>
   Future<void> _loadCachedNews() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-
       final cachedJson = prefs.getString(_newsCacheKey);
-
-      if (cachedJson == null || cachedJson.trim().isEmpty) {
-        return;
-      }
+      if (cachedJson == null || cachedJson.trim().isEmpty) return;
 
       final decoded = jsonDecode(cachedJson);
-
       if (decoded is! List) return;
 
       final cachedItems = <NewsItem>[];
-
       for (final raw in decoded) {
         if (raw is! Map) continue;
 
         final title = raw['title']?.toString().trim() ?? '';
         final link = raw['link']?.toString().trim() ?? '';
         final publishedAt = raw['pubDate']?.toString() ?? '';
-
-        if (title.isEmpty ||
-            !_isSafeHttpUrl(link) ||
-            !_isFreshNews(publishedAt)) {
+        if (title.isEmpty || !_isSafeHttpUrl(link) || !_isFreshNews(publishedAt)) {
           continue;
         }
 
@@ -200,22 +164,15 @@ class HomeScreenState extends State<HomeScreen>
       }
 
       if (cachedItems.isEmpty || !mounted) return;
-
       final cachedTime = prefs.getInt(_newsCacheTimeKey);
 
       setState(() {
         _news = cachedItems;
-
         _lastUpdated = cachedTime == null
             ? null
-            : DateTime.fromMillisecondsSinceEpoch(
-                cachedTime,
-              );
-
+            : DateTime.fromMillisecondsSinceEpoch(cachedTime);
         _loading = false;
-
-        _error =
-            'تعرض الأخبار المحفوظة لحين تحديثها من الإنترنت.';
+        _error = 'تعرض الأخبار المحفوظة لحين نجاح التحديث من الإنترنت.';
       });
     } catch (_) {
       // الكاش التالف لا يمنع محاولة الاتصال بالخدمة.
@@ -228,98 +185,80 @@ class HomeScreenState extends State<HomeScreen>
   ) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-
       final encoded = jsonEncode(
-        items.map((item) {
-          return <String, String>{
-            'title': item.title,
-            'source': item.source,
-            'link': item.link,
-            'imageUrl': item.imageUrl,
-            'description': item.description,
-            'pubDate': item.pubDate,
-          };
+        items.map((item) => <String, String>{
+          'title': item.title,
+          'source': item.source,
+          'link': item.link,
+          'imageUrl': item.imageUrl,
+          'description': item.description,
+          'pubDate': item.pubDate,
         }).toList(),
       );
 
-      await prefs.setString(
-        _newsCacheKey,
-        encoded,
-      );
-
-      await prefs.setInt(
-        _newsCacheTimeKey,
-        savedAt.millisecondsSinceEpoch,
-      );
+      await prefs.setString(_newsCacheKey, encoded);
+      await prefs.setInt(_newsCacheTimeKey, savedAt.millisecondsSinceEpoch);
     } catch (_) {
       // فشل حفظ الكاش لا يمنع عرض الأخبار الحالية.
     }
   }
 
-  Future<void> _loadNews({
-    bool pullToRefresh = false,
-  }) async {
+  Future<void> _loadNews({bool pullToRefresh = false}) async {
     if (!mounted || _refreshing) return;
 
     setState(() {
       _refreshing = true;
-
-      if (_news.isEmpty) {
-        _loading = true;
-      }
-
+      if (_news.isEmpty) _loading = true;
       _error = null;
     });
 
     try {
-      final networkResult =
-          await network_news.AiNewsService.getNews(
+      final networkResult = await network_news.AiNewsService.getNews(
         forceRefresh: pullToRefresh,
+        timeout: _newsTimeout,
       ).timeout(_newsTimeout);
 
       final result = networkResult
-          .where(
-            (item) =>
-                item.title.trim().isNotEmpty &&
-                _isSafeHttpUrl(item.link) &&
-                _isFreshNews(item.pubDate),
-          )
-          .map(
-            (item) => NewsItem(
-              title: item.title,
-              source: item.source,
-              link: item.link,
-              imageUrl: item.imageUrl,
-              description: item.description,
-              pubDate: item.pubDate,
-            ),
-          )
+          .where((item) =>
+              item.title.trim().isNotEmpty &&
+              _isSafeHttpUrl(item.link) &&
+              _isFreshNews(item.pubDate))
+          .map((item) => NewsItem(
+                title: item.title,
+                source: item.source,
+                link: item.link,
+                imageUrl: item.imageUrl,
+                description: item.description,
+                pubDate: item.pubDate,
+              ))
           .toList(growable: false);
 
       if (!mounted) return;
 
       if (result.isNotEmpty) {
         final updatedAt = DateTime.now();
-
         setState(() {
           _news = result;
           _lastUpdated = updatedAt;
           _error = null;
         });
-
-        unawaited(
-          _saveCachedNews(result, updatedAt),
-        );
+        unawaited(_saveCachedNews(result, updatedAt));
       } else {
         setState(() {
           _error = _news.isEmpty
-              ? 'لا توجد أخبار متاحة حاليًا. تحقق من الإنترنت وحاول مرة أخرى.'
-              : 'تعذر تحديث الأخبار؛ ما زالت الأخبار المحفوظة ظاهرة.';
+              ? 'مصادر الأخبار لم تُرجع أخبارًا قابلة للعرض الآن. اسحب للتحديث مرة أخرى بعد قليل.'
+              : 'لم تصل قائمة جديدة من المصادر؛ ما زالت آخر الأخبار المحفوظة ظاهرة.';
         });
       }
+    } on network_news.NewsServiceException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = _news.isEmpty
+            ? error.message
+            : 'تعذر تحديث الأخبار: ${error.message} ما زالت الأخبار المحفوظة ظاهرة.';
+      });
     } on TimeoutException {
       if (!mounted) return;
-
       setState(() {
         _error = _news.isEmpty
             ? 'تأخر تحميل الأخبار. تحقق من الإنترنت وحاول مرة أخرى.'
@@ -327,7 +266,6 @@ class HomeScreenState extends State<HomeScreen>
       });
     } catch (_) {
       if (!mounted) return;
-
       setState(() {
         _error = _news.isEmpty
             ? 'تعذر تحميل الأخبار حاليًا. تحقق من الإنترنت وحاول مرة أخرى.'
@@ -344,30 +282,18 @@ class HomeScreenState extends State<HomeScreen>
   }
 
   String _formatNewsPublishedAt(String value) {
-    final publishedAt =
-        network_news.AiNewsService.parseNewsDate(value);
-
-    if (publishedAt == null) {
-      return 'وقت النشر غير متاح';
-    }
+    final publishedAt = network_news.AiNewsService.parseNewsDate(value);
+    if (publishedAt == null) return 'وقت النشر غير متاح';
 
     final local = publishedAt.toLocal();
     final now = DateTime.now();
+    final time = '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
 
-    final time =
-        '${local.hour.toString().padLeft(2, '0')}:'
-        '${local.minute.toString().padLeft(2, '0')}';
-
-    if (local.year == now.year &&
-        local.month == now.month &&
-        local.day == now.day) {
+    if (local.year == now.year && local.month == now.month && local.day == now.day) {
       return 'اليوم • $time';
     }
 
-    final yesterday = now.subtract(
-      const Duration(days: 1),
-    );
-
+    final yesterday = now.subtract(const Duration(days: 1));
     if (local.year == yesterday.year &&
         local.month == yesterday.month &&
         local.day == yesterday.day) {
@@ -376,35 +302,26 @@ class HomeScreenState extends State<HomeScreen>
 
     final day = local.day.toString().padLeft(2, '0');
     final month = local.month.toString().padLeft(2, '0');
-
     return '$day/$month • $time';
   }
 
   String _formatUpdatedAt(DateTime? value) {
-    if (value == null) {
-      return 'لم يتم التحديث بعد';
-    }
-
+    if (value == null) return 'لم يتم التحديث بعد';
     final local = value.toLocal();
-
     final hour = local.hour.toString().padLeft(2, '0');
     final minute = local.minute.toString().padLeft(2, '0');
-
     return 'آخر تحديث $hour:$minute';
   }
 
   Future<void> _openNews(NewsItem item) async {
     final url = item.link.trim();
-
     if (!mounted || !_isSafeHttpUrl(url)) return;
-
-    final uri = Uri.parse(url);
 
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => NewsWebViewScreen(
           title: item.title,
-          url: uri.toString(),
+          url: Uri.parse(url).toString(),
         ),
       ),
     );
@@ -434,25 +351,20 @@ class HomeScreenState extends State<HomeScreen>
 
   List<Widget> _buildNewsItems() {
     final widgets = <Widget>[];
-
     for (var index = 0; index < _news.length; index++) {
       final item = _news[index];
-
       widgets.add(
         Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: HomeNewsCard(
             item: item,
             index: index,
-            publishedLabel: _formatNewsPublishedAt(
-              item.pubDate,
-            ),
+            publishedLabel: _formatNewsPublishedAt(item.pubDate),
             onTap: () => _openNews(item),
           ),
         ),
       );
 
-      // إدراج الريلز بعد كل خمسة أخبار.
       if ((index + 1) % 5 == 0) {
         widgets.add(
           Padding(
@@ -465,7 +377,6 @@ class HomeScreenState extends State<HomeScreen>
         );
       }
     }
-
     return widgets;
   }
 
@@ -474,24 +385,14 @@ class HomeScreenState extends State<HomeScreen>
       padding: const EdgeInsets.only(bottom: 11),
       child: Sa7biGlassSurface(
         radius: 15,
-        padding: const EdgeInsets.symmetric(
-          horizontal: 11,
-          vertical: 8,
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
         borderColor: Sa7biTheme.blue.withValues(alpha: 0.4),
         gradient: const LinearGradient(
-          colors: [
-            Color(0xFF192B43),
-            Color(0xFF111B30),
-          ],
+          colors: [Color(0xFF192B43), Color(0xFF111B30)],
         ),
         child: Row(
           children: [
-            const Icon(
-              Icons.cloud_off_rounded,
-              color: Sa7biTheme.cyan,
-              size: 18,
-            ),
+            const Icon(Icons.cloud_off_rounded, color: Sa7biTheme.cyan, size: 18),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -507,11 +408,7 @@ class HomeScreenState extends State<HomeScreen>
               tooltip: 'تحديث الأخبار',
               visualDensity: VisualDensity.compact,
               onPressed: _refreshing ? null : refreshNews,
-              icon: const Icon(
-                Icons.refresh_rounded,
-                color: Sa7biTheme.cyan,
-                size: 19,
-              ),
+              icon: const Icon(Icons.refresh_rounded, color: Sa7biTheme.cyan, size: 19),
             ),
           ],
         ),
@@ -524,18 +421,11 @@ class HomeScreenState extends State<HomeScreen>
       radius: 19,
       borderColor: Sa7biTheme.danger.withValues(alpha: 0.45),
       gradient: const LinearGradient(
-        colors: [
-          Color(0xFF351D32),
-          Color(0xFF1A172B),
-        ],
+        colors: [Color(0xFF351D32), Color(0xFF1A172B)],
       ),
       child: Column(
         children: [
-          const Icon(
-            Icons.wifi_off_rounded,
-            color: Sa7biTheme.danger,
-            size: 31,
-          ),
+          const Icon(Icons.wifi_off_rounded, color: Sa7biTheme.danger, size: 31),
           const SizedBox(height: 9),
           Text(
             _error ?? 'تعذر تحميل الأخبار.',
@@ -562,19 +452,12 @@ class HomeScreenState extends State<HomeScreen>
       radius: 18,
       child: Column(
         children: [
-          Icon(
-            Icons.newspaper_rounded,
-            color: Sa7biTheme.textMuted,
-            size: 29,
-          ),
+          Icon(Icons.newspaper_rounded, color: Sa7biTheme.textMuted, size: 29),
           SizedBox(height: 9),
           Text(
             'الأخبار هتظهر هنا لما تكون متاحة.',
             textAlign: TextAlign.center,
-            style: TextStyle(
-              color: Sa7biTheme.textSecondary,
-              fontSize: 12,
-            ),
+            style: TextStyle(color: Sa7biTheme.textSecondary, fontSize: 12),
           ),
         ],
       ),
@@ -603,18 +486,10 @@ class HomeScreenState extends State<HomeScreen>
               child: ListView(
                 controller: _scrollController,
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(
-                  12,
-                  7,
-                  12,
-                  118,
-                ),
+                padding: const EdgeInsets.fromLTRB(12, 7, 12, 118),
                 children: [
                   const SizedBox(height: 6),
-
-                  // الشخصية الوحيدة تظهر في البوابة العائمة العامة.
                   const Sa7biHeroLitePanel(),
-
                   HomeNewsSectionHeader(
                     title: 'آخر الأخبار',
                     subtitle: _formatUpdatedAt(_lastUpdated),
@@ -622,41 +497,24 @@ class HomeScreenState extends State<HomeScreen>
                     onRefresh: refreshNews,
                   ),
                   const SizedBox(height: 10),
-
-                  if (_error != null && _news.isNotEmpty)
-                    _buildOfflineStatus(),
-
+                  if (_error != null && _news.isNotEmpty) _buildOfflineStatus(),
                   if (_loading && _news.isEmpty)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 34),
                       child: Center(
-                        child: CircularProgressIndicator(
-                          color: Sa7biTheme.cyan,
-                        ),
+                        child: CircularProgressIndicator(color: Sa7biTheme.cyan),
                       ),
                     ),
-
-                  if (_error != null && _news.isEmpty)
-                    _buildErrorCard(),
-
-                  if (_news.isEmpty &&
-                      !_loading &&
-                      _error == null)
-                    _buildEmptyCard(),
-
+                  if (_error != null && _news.isEmpty) _buildErrorCard(),
+                  if (_news.isEmpty && !_loading && _error == null) _buildEmptyCard(),
                   ..._buildNewsItems(),
-
                   const SizedBox(height: 14),
                   const AffiliateCarousel(),
                   const SizedBox(height: 14),
-
                   Center(
                     child: Text(
                       _formatUpdatedAt(_lastUpdated),
-                      style: const TextStyle(
-                        color: Sa7biTheme.textMuted,
-                        fontSize: 9,
-                      ),
+                      style: const TextStyle(color: Sa7biTheme.textMuted, fontSize: 9),
                     ),
                   ),
                 ],
@@ -678,20 +536,15 @@ class _HomeAdBanner extends StatefulWidget {
 
 class _HomeAdBannerState extends State<_HomeAdBanner> {
   BannerAd? _banner;
-
   bool _loading = false;
   bool _failed = false;
-
   int _attempts = 0;
-
   Timer? _retryTimer;
 
   @override
   void initState() {
     super.initState();
-
-    if (MonetizationConfig.admobEnabled &&
-        MonetizationConfig.homeBannerEnabled) {
+    if (MonetizationConfig.admobEnabled && MonetizationConfig.homeBannerEnabled) {
       unawaited(_loadBanner());
     }
   }
@@ -699,14 +552,9 @@ class _HomeAdBannerState extends State<_HomeAdBanner> {
   @override
   void dispose() {
     _retryTimer?.cancel();
-
     final banner = _banner;
     _banner = null;
-
-    if (banner != null) {
-      AdsService.instance.releaseBanner(banner);
-    }
-
+    if (banner != null) AdsService.instance.releaseBanner(banner);
     super.dispose();
   }
 
@@ -724,9 +572,7 @@ class _HomeAdBannerState extends State<_HomeAdBanner> {
           .timeout(const Duration(seconds: 12));
 
       if (!mounted) {
-        if (ad != null) {
-          AdsService.instance.releaseBanner(ad);
-        }
+        if (ad != null) AdsService.instance.releaseBanner(ad);
         return;
       }
 
@@ -743,51 +589,32 @@ class _HomeAdBannerState extends State<_HomeAdBanner> {
     } catch (_) {
       _scheduleRetry();
     } finally {
-      if (mounted) {
-        setState(() {
-          _loading = false;
-        });
-      }
+      if (mounted) setState(() => _loading = false);
     }
   }
 
   void _scheduleRetry() {
     if (!mounted) return;
-
     _failed = true;
-
     if (_attempts >= 3) return;
-
     _attempts++;
-
     _retryTimer?.cancel();
-
-    _retryTimer = Timer(
-      Duration(seconds: 4 * _attempts),
-      () {
-        if (mounted) {
-          unawaited(_loadBanner());
-        }
-      },
-    );
+    _retryTimer = Timer(Duration(seconds: 4 * _attempts), () {
+      if (mounted) unawaited(_loadBanner());
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!MonetizationConfig.admobEnabled ||
-        !MonetizationConfig.homeBannerEnabled) {
+    if (!MonetizationConfig.admobEnabled || !MonetizationConfig.homeBannerEnabled) {
       return const SizedBox.shrink();
     }
 
     final banner = _banner;
-
     if (banner == null) {
       return Sa7biGlassSurface(
         radius: 14,
-        padding: const EdgeInsets.symmetric(
-          horizontal: 10,
-          vertical: 8,
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         borderColor: Sa7biTheme.border,
         child: SizedBox(
           height: 34,
@@ -795,21 +622,14 @@ class _HomeAdBannerState extends State<_HomeAdBanner> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
-                _failed
-                    ? Icons.info_outline_rounded
-                    : Icons.campaign_rounded,
+                _failed ? Icons.info_outline_rounded : Icons.campaign_rounded,
                 color: Sa7biTheme.textMuted,
                 size: 15,
               ),
               const SizedBox(width: 7),
               Text(
-                _failed
-                    ? 'الإعلانات غير متاحة حاليًا'
-                    : 'مساحة إعلانية',
-                style: const TextStyle(
-                  color: Sa7biTheme.textMuted,
-                  fontSize: 10,
-                ),
+                _failed ? 'الإعلانات غير متاحة حاليًا' : 'مساحة إعلانية',
+                style: const TextStyle(color: Sa7biTheme.textMuted, fontSize: 10),
               ),
             ],
           ),
