@@ -1,3 +1,4 @@
+
 /// الإعدادات العامة لتطبيق صاحبي AI.
 ///
 /// هذا الملف مخصص للإعدادات العامة غير السرية.
@@ -20,6 +21,9 @@ class AppConfig {
 
   static const String packageName =
       'com.example.sa7bi_ai_new';
+
+  /// رقم عقد الاتصال المشترك بين التطبيق والخادمين.
+  static const String apiContractVersion = '1';
 
   /// رقم الإصدار الذي يظهر للمستخدم.
   ///
