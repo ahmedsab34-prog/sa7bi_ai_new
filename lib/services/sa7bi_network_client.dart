@@ -1,3 +1,4 @@
+
 import 'dart:async';
 import 'dart:io';
 
@@ -430,6 +431,11 @@ class _Sa7biFailoverClient extends http.BaseClient {
     );
 
     request.headers.addAll(original.headers);
+
+    // يرسل التطبيق رقم عقد API نفسه إلى الأساسي والاحتياطي.
+    request.headers['X-Sa7bi-API-Contract-Version'] =
+        AppConfig.apiContractVersion;
+
     request.headers.remove('content-length');
     request.headers.remove('host');
 
