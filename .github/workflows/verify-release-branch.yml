@@ -1,3 +1,4 @@
+
 name: Sa7bi AI - Single Source Verified Release
 
 run-name: Sa7bi AI Release - ${{ github.sha }}
@@ -9,13 +10,8 @@ on:
 
   workflow_dispatch:
     inputs:
-      publish_apk:
-        description: "Set true only to publish the verified APK. Does not deploy Workers."
-        required: true
-        type: boolean
-        default: false
-      deploy_workers:
-        description: "Set true only when you explicitly approve deploying both Workers."
+      publish_integrated_release:
+        description: "TRUE authorizes deploying Primary and Fallback, verifying both, then publishing the APK from the same commit."
         required: true
         type: boolean
         default: false
@@ -445,101 +441,38 @@ jobs:
               core.setFailed("The branch advanced during the build. This APK cannot be released.");
             }
 
-      - name: Upload the verified APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.identity.outputs.artifact_name }}
-          path: release-artifact/
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Build verification summary
+      - name: Verify Cloudflare credentials and B2-only configuration
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release == true }}
         shell: bash
-        run: |
-          {
-            echo "## APK built and verified"
-            echo
-            echo "- Exact source commit: ${SOURCE_SHA}"
-            echo "- APK version code: ${BUILD_NUMBER}"
-            echo "- Artifact: ${{ steps.identity.outputs.artifact_name }}"
-            echo "- No second APK build is used for publication."
-            echo "- Android integration smoke test: PASS"
-            echo "- No Worker deployment was performed by this job."
-          } >> "${GITHUB_STEP_SUMMARY}"
-
-  deploy-workers:
-    name: Deploy and verify both Workers from the APK source commit
-    needs:
-      - verify-source
-      - build-test-verify
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_workers == true && needs.verify-source.result == 'success' && needs.build-test-verify.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    permissions:
-      contents: read
-
-    env:
-      SOURCE_SHA: ${{ needs.verify-source.outputs.source_sha }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-
-    steps:
-      - name: Checkout exact APK source commit
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.verify-source.outputs.source_sha }}
-          fetch-depth: 1
-
-      - name: Verify source and Cloudflare credentials
-        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
 
-          test "$(git rev-parse HEAD)" = "${SOURCE_SHA}"
-          test "${GITHUB_REF_NAME}" = "${EXPECTED_BRANCH}"
           test -n "${CLOUDFLARE_API_TOKEN}"
           test -n "${CLOUDFLARE_ACCOUNT_ID}"
 
-          REMOTE_SHA="$(git ls-remote origin "refs/heads/${EXPECTED_BRANCH}" | awk 'NR == 1 { print $1 }')"
-          test "${REMOTE_SHA}" = "${SOURCE_SHA}"
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Install backend dependencies
-        working-directory: backend
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ -f package-lock.json ]; then
-            npm ci
-          else
-            npm install --no-save --no-package-lock --no-audit --no-fund
-          fi
-
-      - name: Re-run backend checks before deployment
-        working-directory: backend
-        shell: bash
-        run: |
-          set -euo pipefail
-          npm run check
-          node verify-admob-config.mjs
-
-      - name: Verify configured Worker targets
-        shell: bash
-        run: |
-          set -euo pipefail
           grep -Fx 'name = "sa7bi-ai-new"' backend/wrangler.toml
           grep -Fx 'main = "src/index-v2.js"' backend/wrangler.toml
+          grep -Fx 'SA7BI_B2_ENDPOINT = "https://s3.eu-central-003.backblazeb2.com"' backend/wrangler.toml
+          grep -Fx 'SA7BI_B2_BUCKET = "sa7bi-ai-storage"' backend/wrangler.toml
+          grep -Fx 'SA7BI_B2_REGION = "eu-central-003"' backend/wrangler.toml
+          grep -Fx '  "GEMINI_API_KEY",' backend/wrangler.toml
+          grep -Fx '  "SA7BI_B2_ACCESS_KEY_ID",' backend/wrangler.toml
+          grep -Fx '  "SA7BI_B2_SECRET_ACCESS_KEY",' backend/wrangler.toml
+
           grep -Fx 'name = "sa7bi-ai-new-fallback"' backend/wrangler-fallback.toml
           grep -Fx 'main = "src/fallback.js"' backend/wrangler-fallback.toml
           grep -Fx 'service = "sa7bi-ai-new"' backend/wrangler-fallback.toml
-          grep -Fx 'binding = "SA7BI_REELS"' backend/wrangler.toml
-          grep -Fx 'bucket_name = "sa7bi-ai-reels"' backend/wrangler.toml
+
+          if grep -Eq 'SA7BI_REELS|sa7bi-ai-reels|r2_buckets' backend/wrangler.toml backend/wrangler-fallback.toml; then
+            echo "::error::Obsolete R2 configuration was found. Expected B2-only storage."
+            exit 1
+          fi
 
       - name: Dry-run Primary Worker
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release == true }}
         working-directory: backend
         shell: bash
         run: |
@@ -548,6 +481,7 @@ jobs:
             --var "SA7BI_SOURCE_COMMIT:${SOURCE_SHA}"
 
       - name: Dry-run Fallback Worker
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release == true }}
         working-directory: backend
         shell: bash
         run: |
@@ -555,135 +489,8 @@ jobs:
           npx wrangler deploy --dry-run --config wrangler-fallback.toml \
             --var "SA7BI_SOURCE_COMMIT:${SOURCE_SHA}"
 
-      - name: Preflight R2 bucket and token read access before any Worker deployment
-        shell: bash
-        env:
-          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-
-          python3 - <<'PY'
-          import json
-          import os
-          import sys
-          import urllib.error
-          import urllib.parse
-          import urllib.request
-
-          token = os.environ.get("CF_API_TOKEN", "").strip()
-          account = os.environ.get("CF_ACCOUNT_ID", "").strip()
-          bucket_name = "sa7bi-ai-reels"
-
-          if not token or not account:
-              print("::error::Cloudflare credentials are missing.")
-              sys.exit(1)
-
-          query = urllib.parse.urlencode({"name_contains": bucket_name})
-          url = (
-              "https://api.cloudflare.com/client/v4/accounts/"
-              + urllib.parse.quote(account, safe="")
-              + "/r2/buckets?"
-              + query
-          )
-
-          request = urllib.request.Request(
-              url,
-              headers={
-                  "Authorization": "Bearer " + token,
-                  "Accept": "application/json",
-              },
-          )
-
-          try:
-              with urllib.request.urlopen(request, timeout=30) as response:
-                  payload = json.loads(
-                      response.read().decode("utf-8")
-                  )
-
-          except urllib.error.HTTPError as error:
-              body = error.read().decode(
-                  "utf-8",
-                  errors="replace",
-              )
-
-              try:
-                  details = json.loads(body)
-                  api_errors = details.get("errors", [])
-
-                  codes = ", ".join(
-                      str(item.get("code", "unknown"))
-                      for item in api_errors
-                  )
-
-              except Exception:
-                  codes = "unavailable"
-
-              if error.code == 403:
-                  print(
-                      "::error::R2 preflight denied (HTTP 403). "
-                      "No Worker was deployed. The Cloudflare token needs "
-                      "Account-level Workers R2 Storage Read permission, and "
-                      "CLOUDFLARE_ACCOUNT_ID must identify the account that owns "
-                      "the bucket. API error codes: " + codes
-                  )
-
-              else:
-                  print(
-                      "::error::R2 preflight failed with HTTP "
-                      + str(error.code)
-                      + ". No Worker was deployed. API error codes: "
-                      + codes
-                  )
-
-              sys.exit(1)
-
-          except Exception as error:
-              print(
-                  "::error::Could not complete R2 preflight: "
-                  + str(error)
-                  + ". No Worker was deployed."
-              )
-              sys.exit(1)
-
-          if payload.get("success") is not True:
-              print(
-                  "::error::Cloudflare returned an unsuccessful R2 bucket-list response. "
-                  "No Worker was deployed."
-              )
-              sys.exit(1)
-
-          buckets = payload.get("result")
-
-          if not isinstance(buckets, list):
-              print(
-                  "::error::Cloudflare R2 bucket-list response was malformed. "
-                  "No Worker was deployed."
-              )
-              sys.exit(1)
-
-          names = [
-              item.get("name")
-              for item in buckets
-              if isinstance(item, dict)
-          ]
-
-          if bucket_name not in names:
-              print(
-                  "::error::Required R2 bucket '"
-                  + bucket_name
-                  + "' was not found in CLOUDFLARE_ACCOUNT_ID. "
-                  "No Worker was deployed. The bucket was not created or modified."
-              )
-              sys.exit(1)
-
-          print(
-              "PASS: Required R2 bucket exists and the token can list it. "
-              "No R2 resource was modified."
-          )
-          PY
-
-      - name: Confirm source branch has not advanced
+      - name: Confirm exact source commit immediately before Worker deployment
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release == true }}
         uses: actions/github-script@v7
         env:
           SOURCE_SHA: ${{ needs.verify-source.outputs.source_sha }}
@@ -699,26 +506,35 @@ jobs:
             });
 
             if (branch.commit.sha !== expectedSha) {
-              core.setFailed("Source branch advanced. Deployment stopped.");
+              core.setFailed("Source branch advanced. Both Worker deployments and APK publication are stopped.");
             }
 
-      - name: Deploy Primary Worker
+      - name: Deploy Primary Worker from the exact APK source commit
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release == true }}
         working-directory: backend
         shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           npx wrangler deploy --config wrangler.toml \
             --var "SA7BI_SOURCE_COMMIT:${SOURCE_SHA}"
 
-      - name: Deploy Fallback Worker
+      - name: Deploy Fallback Worker from the exact APK source commit
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release == true }}
         working-directory: backend
         shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           npx wrangler deploy --config wrangler-fallback.toml \
             --var "SA7BI_SOURCE_COMMIT:${SOURCE_SHA}"
 
-      - name: Verify live source identity of both Workers
+      - name: Verify live source identity and API contract on both Workers
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release == true }}
         shell: bash
         env:
           EXPECTED_SOURCE_COMMIT: ${{ needs.verify-source.outputs.source_sha }}
@@ -733,17 +549,19 @@ jobs:
           import time
           import urllib.request
 
-          expected = os.environ["EXPECTED_SOURCE_COMMIT"].strip()
-          primary_url = os.environ["PRIMARY_URL"]
-          fallback_url = os.environ["FALLBACK_URL"]
+          expected = os.environ["EXPECTED_SOURCE_COMMIT"].strip().lower()
+          primary_url = os.environ["PRIMARY_URL"].rstrip("/")
+          fallback_url = os.environ["FALLBACK_URL"].rstrip("/")
+          expected_contract = "1"
 
           def fetch(url):
               request = urllib.request.Request(
-                  url.rstrip("/") + "/health",
+                  url + "/health",
                   headers={
                       "Accept": "application/json",
                       "Cache-Control": "no-cache, no-store, max-age=0",
                       "Pragma": "no-cache",
+                      "X-Sa7bi-API-Contract-Version": expected_contract,
                       "User-Agent": "Sa7bi-AI-Unified-Release",
                   },
               )
@@ -752,25 +570,23 @@ jobs:
                   if response.status != 200:
                       raise RuntimeError(f"HTTP {response.status}")
 
-                  body = json.loads(
-                      response.read().decode("utf-8")
-                  )
-
-                  return body, response.headers
+                  return json.loads(response.read().decode("utf-8")), response.headers
 
           primary_data, _ = fetch(primary_url)
 
           primary_commit = str(
               primary_data.get("sourceCommit", "")
+          ).strip().lower()
+
+          primary_contract = str(
+              primary_data.get("apiContractVersion", "")
           ).strip()
 
-          print("Expected commit:", expected)
-          print("Primary commit:", primary_commit)
+          if primary_commit != expected:
+              raise RuntimeError("Primary Worker source identity mismatch.")
 
-          if primary_commit.lower() != expected.lower():
-              raise RuntimeError(
-                  "Primary Worker source identity mismatch."
-              )
+          if primary_contract != expected_contract:
+              raise RuntimeError("Primary Worker API contract version mismatch.")
 
           verified = False
           last_error = "Fallback identity not verified."
@@ -785,66 +601,85 @@ jobs:
 
                   fallback_commit = str(
                       headers.get("X-Sa7bi-Fallback-Source-Commit", "")
-                  ).strip()
+                  ).strip().lower()
 
                   forwarded_commit = str(
                       fallback_data.get("sourceCommit", "")
+                  ).strip().lower()
+
+                  fallback_contract = str(
+                      fallback_data.get("apiContractVersion", "")
                   ).strip()
 
-                  print("Fallback attempt:", attempt)
-                  print("Fallback route:", fallback_route)
-                  print("Fallback commit:", fallback_commit)
-                  print("Forwarded commit:", forwarded_commit)
-
                   if fallback_route != "1":
-                      raise RuntimeError(
-                          "Fallback route header is missing."
-                      )
+                      raise RuntimeError("Fallback route header is missing.")
 
-                  if fallback_commit.lower() != expected.lower():
-                      raise RuntimeError(
-                          "Fallback source identity mismatch."
-                      )
+                  if fallback_commit != expected:
+                      raise RuntimeError("Fallback source identity mismatch.")
 
-                  if forwarded_commit.lower() != expected.lower():
-                      raise RuntimeError(
-                          "Fallback forwards a different Primary identity."
-                      )
+                  if forwarded_commit != expected:
+                      raise RuntimeError("Fallback forwards a different Primary identity.")
+
+                  if fallback_contract != expected_contract:
+                      raise RuntimeError("Fallback API contract version mismatch.")
 
                   verified = True
                   break
 
               except Exception as error:
                   last_error = str(error)
-                  print(
-                      "Fallback verification pending:",
-                      last_error,
-                  )
+                  print("Fallback verification pending:", last_error)
 
                   if attempt < 19:
                       time.sleep(5)
 
           if not verified:
-              raise RuntimeError(
-                  f"Fallback verification failed: {last_error}"
-              )
+              raise RuntimeError("Fallback verification failed: " + last_error)
 
-          print(
-              "PASS: Primary and Fallback match the APK source commit."
-          )
+          print("PASS: Primary and Fallback match the APK source commit and API contract.")
           PY
 
-      - name: Worker deployment summary
+      - name: Record unified Worker verification
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release == true }}
         shell: bash
         run: |
           {
-            echo "## Both Workers verified"
-            echo
+            echo "## Both Workers deployed and verified"
             echo "- Exact source commit: ${SOURCE_SHA}"
+            echo "- API contract: 1"
             echo "- Primary: ${WORKER_URL}"
             echo "- Fallback: ${FALLBACK_WORKER_URL}"
-            echo "- R2 bucket and list permission passed preflight."
-            echo "- Both live identities matched the APK source."
+            echo "- Storage configuration: Backblaze B2 only"
+            echo "- No R2 bucket was created, listed, or modified."
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload the verified APK artifact
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release == true }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.identity.outputs.artifact_name }}
+          path: release-artifact/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Build verification summary
+        shell: bash
+        run: |
+          {
+            echo "## APK built and verified"
+            echo
+            echo "- Exact source commit: ${SOURCE_SHA}"
+            echo "- APK version code: ${BUILD_NUMBER}"
+            echo "- Android integration smoke test: PASS"
+
+            if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ "${{ inputs.publish_integrated_release }}" = "true" ]; then
+              echo "- Artifact: ${{ steps.identity.outputs.artifact_name }}"
+              echo "- Workers were deployed and verified before artifact upload."
+            else
+              echo "- APK artifact upload: NO"
+              echo "- Worker deployment: NO"
+              echo "- Stable APK release: unchanged"
+            fi
           } >> "${GITHUB_STEP_SUMMARY}"
 
   publish-canonical-release:
@@ -852,7 +687,7 @@ jobs:
     needs:
       - verify-source
       - build-test-verify
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_apk == true && needs.verify-source.result == 'success' && needs.build-test-verify.result == 'success' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release == true && needs.verify-source.result == 'success' && needs.build-test-verify.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -925,8 +760,8 @@ jobs:
             echo "- App version: ${APP_VERSION}"
             echo "- APK: ${RELEASE_APK_NAME}"
             echo "- APK SHA-256: ${APK_SHA256}"
-            echo "- Worker deployment is a separate manually approved operation."
-            echo "- APK publication does not deploy either Worker."
+            echo "- Primary and Fallback Workers were deployed and health-verified from this exact source commit before APK publication."
+            echo "- API contract version 1 was verified on both Workers."
             echo
             echo "## Permanent download link"
             echo
@@ -1038,8 +873,8 @@ jobs:
             echo "## Unified release published and verified"
             echo
             echo "- APK source commit: ${SOURCE_SHA}"
-            echo "- Worker deployment is a separate manually approved operation."
-            echo "- APK publication did not deploy either Worker."
+            echo "- Primary and Fallback Workers were deployed and health-verified from this exact source commit before APK publication."
+            echo "- API contract version 1 was verified on both Workers."
             echo "- Stable tag target: ${TAG_TARGET_SHA}"
             echo "- APK SHA-256: ${EXPECTED_SHA}"
             echo
@@ -1053,7 +888,7 @@ jobs:
     needs:
       - verify-source
       - build-test-verify
-    if: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_apk != true && inputs.deploy_workers != true)) && needs.verify-source.result == 'success' && needs.build-test-verify.result == 'success' }}
+    if: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release != true)) && needs.verify-source.result == 'success' && needs.build-test-verify.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1066,7 +901,7 @@ jobs:
             echo "## Build-only verification completed"
             echo
             echo "- Source commit: ${{ needs.verify-source.outputs.source_sha }}"
-            echo "- APK artifact: uploaded to this workflow run"
+            echo "- APK artifact upload: NO (build-only run)"
             echo "- Worker deployment: NO"
             echo "- Stable APK release: unchanged"
           } >> "${GITHUB_STEP_SUMMARY}"
@@ -1076,14 +911,12 @@ jobs:
     needs:
       - verify-source
       - build-test-verify
-      - deploy-workers
     if: >-
       ${{ always() &&
           github.event_name == 'workflow_dispatch' &&
-          (inputs.publish_apk == true || inputs.deploy_workers == true) &&
+          inputs.publish_integrated_release == true &&
           (needs.verify-source.result != 'success' ||
-           needs.build-test-verify.result != 'success' ||
-           (inputs.deploy_workers == true && needs.deploy-workers.result != 'success')) }}
+           needs.build-test-verify.result != 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1097,8 +930,8 @@ jobs:
             echo
             echo "- Trigger commit: ${GITHUB_SHA}"
             echo "- Source verification: ${{ needs.verify-source.result }}"
-            echo "- APK build: ${{ needs.build-test-verify.result }}"
-            echo "- APK publication requested: ${{ inputs.publish_apk }}"
-            echo "- Worker deployment requested: ${{ inputs.deploy_workers }}"
-            echo "- No unrequested deployment or publication was performed."
+            echo "- APK build / Worker deployment / verification: ${{ needs.build-test-verify.result }}"
+            echo "- Integrated release requested: ${{ inputs.publish_integrated_release }}"
+            echo "- APK publication is blocked."
+            echo "- If Primary deployment succeeded but Fallback deployment or verification failed, Primary may already have changed. The two Worker deployments are not atomic."
           } >> "${GITHUB_STEP_SUMMARY}"
