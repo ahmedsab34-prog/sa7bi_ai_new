@@ -1,4 +1,3 @@
-
 name: Sa7bi AI - Single Source Verified Release
 
 run-name: Sa7bi AI Release - ${{ github.sha }}
@@ -10,8 +9,13 @@ on:
 
   workflow_dispatch:
     inputs:
-      publish_release:
-        description: "Set true only when you explicitly approve deploying both Workers and publishing the APK."
+      publish_apk:
+        description: "Set true only to publish the verified APK. Does not deploy Workers."
+        required: true
+        type: boolean
+        default: false
+      deploy_workers:
+        description: "Set true only when you explicitly approve deploying both Workers."
         required: true
         type: boolean
         default: false
@@ -468,7 +472,7 @@ jobs:
     needs:
       - verify-source
       - build-test-verify
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == true && needs.verify-source.result == 'success' && needs.build-test-verify.result == 'success' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_workers == true && needs.verify-source.result == 'success' && needs.build-test-verify.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -848,8 +852,7 @@ jobs:
     needs:
       - verify-source
       - build-test-verify
-      - deploy-workers
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == true && needs.verify-source.result == 'success' && needs.build-test-verify.result == 'success' && needs.deploy-workers.result == 'success' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_apk == true && needs.verify-source.result == 'success' && needs.build-test-verify.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -922,7 +925,8 @@ jobs:
             echo "- App version: ${APP_VERSION}"
             echo "- APK: ${RELEASE_APK_NAME}"
             echo "- APK SHA-256: ${APK_SHA256}"
-            echo "- Primary and Fallback Workers verified against this commit"
+            echo "- Worker deployment is a separate manually approved operation."
+            echo "- APK publication does not deploy either Worker."
             echo
             echo "## Permanent download link"
             echo
@@ -1034,8 +1038,8 @@ jobs:
             echo "## Unified release published and verified"
             echo
             echo "- APK source commit: ${SOURCE_SHA}"
-            echo "- Primary Worker source commit: ${SOURCE_SHA}"
-            echo "- Fallback Worker source commit: ${SOURCE_SHA}"
+            echo "- Worker deployment is a separate manually approved operation."
+            echo "- APK publication did not deploy either Worker."
             echo "- Stable tag target: ${TAG_TARGET_SHA}"
             echo "- APK SHA-256: ${EXPECTED_SHA}"
             echo
@@ -1049,7 +1053,7 @@ jobs:
     needs:
       - verify-source
       - build-test-verify
-    if: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_release != true)) && needs.verify-source.result == 'success' && needs.build-test-verify.result == 'success' }}
+    if: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_apk != true && inputs.deploy_workers != true)) && needs.verify-source.result == 'success' && needs.build-test-verify.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1076,10 +1080,10 @@ jobs:
     if: >-
       ${{ always() &&
           github.event_name == 'workflow_dispatch' &&
-          inputs.publish_release == true &&
+          (inputs.publish_apk == true || inputs.deploy_workers == true) &&
           (needs.verify-source.result != 'success' ||
            needs.build-test-verify.result != 'success' ||
-           needs.deploy-workers.result != 'success') }}
+           (inputs.deploy_workers == true && needs.deploy-workers.result != 'success')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1089,13 +1093,12 @@ jobs:
         shell: bash
         run: |
           {
-            echo "## Unified release blocked"
+            echo "## Requested operation blocked"
             echo
             echo "- Trigger commit: ${GITHUB_SHA}"
             echo "- Source verification: ${{ needs.verify-source.result }}"
             echo "- APK build: ${{ needs.build-test-verify.result }}"
-            echo "- Worker deployment: ${{ needs.deploy-workers.result }}"
-            echo "- Stable APK publication was not authorized by this job."
-            echo "- If one Worker deployed and the other failed, do not publish the APK."
-            echo "- Re-run the approved deployment from the same exact source commit after reviewing the failure."
+            echo "- APK publication requested: ${{ inputs.publish_apk }}"
+            echo "- Worker deployment requested: ${{ inputs.deploy_workers }}"
+            echo "- No unrequested deployment or publication was performed."
           } >> "${GITHUB_STEP_SUMMARY}"
