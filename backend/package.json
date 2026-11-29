@@ -1,3 +1,4 @@
+
 {
   "name": "sa7bi-ai-backend",
   "private": true,
@@ -6,7 +7,8 @@
   "scripts": {
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
-    "check": "find src -type f -name '*.js' -print0 | xargs -0 -n1 node --check && node ai_vision_smoke.mjs && node health_status_smoke.mjs && node news_provider_smoke.mjs && node news_router_smoke.mjs && node hadith_provider_smoke.mjs && node radio_provider_smoke.mjs && node tafsir_provider_smoke.mjs && node podcasts_provider_smoke.mjs && node religious_services_route_smoke.mjs && node social_messaging_smoke.mjs && node social_realtime_smoke.mjs && node social_community_smoke.mjs && node social_group_management_smoke.mjs && node social_matchmaking_smoke.mjs && node social_media_smoke.mjs && node storage_b2_smoke.mjs",
+    "check": "find src -type f -name '*.js' -print0 | xargs -0 -n1 node --check && node api_contract_smoke.mjs && node ai_vision_smoke.mjs && node health_status_smoke.mjs && node news_provider_smoke.mjs && node news_router_smoke.mjs && node hadith_provider_smoke.mjs && node radio_provider_smoke.mjs && node tafsir_provider_smoke.mjs && node podcasts_provider_smoke.mjs && node religious_services_route_smoke.mjs && node social_messaging_smoke.mjs && node social_realtime_smoke.mjs && node social_community_smoke.mjs && node social_group_management_smoke.mjs && node social_matchmaking_smoke.mjs && node social_media_smoke.mjs && node storage_b2_smoke.mjs",
+    "test:contract": "node api_contract_smoke.mjs",
     "test:social": "node social_messaging_smoke.mjs && node social_realtime_smoke.mjs && node social_community_smoke.mjs && node social_group_management_smoke.mjs && node social_matchmaking_smoke.mjs && node social_media_smoke.mjs",
     "test:social-media": "node social_media_smoke.mjs",
     "test:storage": "node storage_b2_smoke.mjs",
