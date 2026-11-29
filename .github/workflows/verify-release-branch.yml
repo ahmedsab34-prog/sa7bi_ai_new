@@ -471,6 +471,63 @@ jobs:
             exit 1
           fi
 
+      # NEW: Read-only check of secret names on the Primary Worker.
+      # Secret values are never downloaded, exposed, or printed.
+      - name: Verify required Primary Worker secrets exist
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release == true }}
+        working-directory: backend
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+
+          test -n "${CLOUDFLARE_API_TOKEN}"
+          test -n "${CLOUDFLARE_ACCOUNT_ID}"
+
+          npx wrangler secret list \
+            --config wrangler.toml \
+            --format json \
+            > /tmp/sa7bi-primary-secrets.json
+
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+
+          const secrets = JSON.parse(
+            fs.readFileSync("/tmp/sa7bi-primary-secrets.json", "utf8"),
+          );
+
+          if (!Array.isArray(secrets)) {
+            throw new Error(
+              "Cloudflare returned an unexpected secret-list format.",
+            );
+          }
+
+          const available = new Set(
+            secrets.map((item) => String(item?.name || "")),
+          );
+
+          const required = [
+            "GEMINI_API_KEY",
+            "SA7BI_B2_ACCESS_KEY_ID",
+            "SA7BI_B2_SECRET_ACCESS_KEY",
+          ];
+
+          const missing = required.filter((name) => !available.has(name));
+
+          if (missing.length > 0) {
+            throw new Error(
+              "Missing required Primary Worker secret names: " +
+              missing.join(", "),
+            );
+          }
+
+          console.log(
+            "PASS: Required Primary Worker secret names verified.",
+          );
+          NODE
+
       - name: Dry-run Primary Worker
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release == true }}
         working-directory: backend
