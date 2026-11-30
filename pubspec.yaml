@@ -1,3 +1,4 @@
+
 name: sa7bi_ai
 description: Sa7bi AI - Your smart Arabic AI companion.
 publish_to: "none"
@@ -65,6 +66,7 @@ flutter:
     - app_icon.png
     - file_00000000b58881f4b9d70abfa1298442.png
     - assets/3d/sa7bi_hero.glb
+    - assets/3d/sa7bi_hero_master.png
     - "assets/3d/hero_hello(3).gif"
     - "assets/3d/hero_power(3).gif"
     - "assets/3d/hero_idle(3).gif"
