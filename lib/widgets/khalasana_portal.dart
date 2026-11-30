@@ -1,9 +1,10 @@
 
 import 'package:flutter/material.dart';
 
-import 'sa7bi_hero_3d.dart';
+import 'sa7bi_hero_identity.dart';
 
-/// بوابة خلصانة العائمة، وتعرض شخصية HERO الأصلية من ملف GLB.
+/// بوابة خلّصانة العائمة.
+/// تعرض صورة HERO المرجعية بدل مجسم GLB القديم.
 class KhalasanaPortal extends StatefulWidget {
   const KhalasanaPortal({
     super.key,
@@ -13,11 +14,11 @@ class KhalasanaPortal extends StatefulWidget {
   final VoidCallback onTap;
 
   @override
-  State<KhalasanaPortal> createState() => _KhalasanaPortalState();
+  State<KhalasanaPortal> createState() =>
+      _KhalasanaPortalState();
 }
 
 class _KhalasanaPortalState extends State<KhalasanaPortal> {
-  // مساحة أكبر حتى يظهر الوجه والدرع بوضوح.
   static const double _width = 76;
   static const double _height = 92;
 
@@ -54,7 +55,7 @@ class _KhalasanaPortalState extends State<KhalasanaPortal> {
       offset: _dragOffset,
       child: Semantics(
         button: true,
-        label: 'افتح خلصانة أو اسحب لتحريك شخصية صاحبي',
+        label: 'افتح خلّصانة أو اسحب لتحريك شخصية صاحبي',
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
@@ -91,11 +92,6 @@ class _KhalasanaPortalState extends State<KhalasanaPortal> {
                     blurRadius: 15,
                     spreadRadius: 1,
                   ),
-                  BoxShadow(
-                    color: Color(0x33A9E9FF),
-                    blurRadius: 6,
-                    spreadRadius: -1,
-                  ),
                 ],
               ),
               child: ClipRRect(
@@ -103,78 +99,53 @@ class _KhalasanaPortalState extends State<KhalasanaPortal> {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    const IgnorePointer(
-                      child: Sa7biHero3D(
-                        animationName: 'Hero_Idle',
-                        cameraControls: false,
-                        compact: true,
-                        enableFaceAnimations: true,
-                      ),
+                    const Sa7biHeroIdentity(
+                      compact: true,
+                      mood: Sa7biHeroMood.neutral,
+                      animate: true,
+                      fit: BoxFit.contain,
                     ),
 
-                    // انعكاس زجاجي علوي.
                     Positioned(
-                      top: -22,
-                      left: -18,
+                      left: 9,
+                      right: 9,
+                      bottom: 4,
                       child: IgnorePointer(
-                        child: Transform.rotate(
-                          angle: -0.48,
-                          child: Container(
-                            width: 48,
-                            height: 110,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(30),
-                              gradient: LinearGradient(
-                                colors: [
-                                  Colors.white.withValues(alpha: 0.24),
-                                  Colors.white.withValues(alpha: 0.045),
-                                  Colors.transparent,
-                                ],
+                        child: Container(
+                          height: 3,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFD76A),
+                            borderRadius: BorderRadius.circular(4),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0xCCFFD76A),
+                                blurRadius: 8,
+                                spreadRadius: 0.5,
                               ),
-                            ),
+                            ],
                           ),
                         ),
                       ),
                     ),
 
-                    // خط ذهبي سفلي.
-                    Positioned(
-                      left: 9,
-                      right: 9,
-                      bottom: 4,
-                      child: Container(
-                        height: 3,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFD76A),
-                          borderRadius: BorderRadius.circular(4),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0xCCFFD76A),
-                              blurRadius: 8,
-                              spreadRadius: 0.5,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                    // لمعة جانبية.
                     Positioned(
                       top: 10,
                       right: 4,
                       bottom: 12,
-                      child: Container(
-                        width: 1.2,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(3),
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.white.withValues(alpha: 0.6),
-                              Colors.white.withValues(alpha: 0.04),
-                              Colors.transparent,
-                            ],
+                      child: IgnorePointer(
+                        child: Container(
+                          width: 1.2,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(3),
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.white.withValues(alpha: 0.6),
+                                Colors.white.withValues(alpha: 0.04),
+                                Colors.transparent,
+                              ],
+                            ),
                           ),
                         ),
                       ),
