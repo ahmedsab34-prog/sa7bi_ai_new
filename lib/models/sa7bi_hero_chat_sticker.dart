@@ -7,7 +7,7 @@ enum Sa7biHeroChatStickerType {
   staticImage,
 }
 
-/// رسالة ملصق تحمل معرّف الملصق فقط؛ لا يُرفع ملف GIF أو GLB للخادم.
+/// رسالة ملصق تحمل معرّف الملصق فقط.
 class Sa7biHeroChatSticker {
   const Sa7biHeroChatSticker({
     required this.id,
@@ -33,23 +33,31 @@ class Sa7biHeroChatSticker {
       'version': 1,
       'stickerId': id,
     });
+
     final encoded =
         base64Url.encode(utf8.encode(payload)).replaceAll('=', '');
+
     return '$messagePrefix$encoded';
   }
 
   static Sa7biHeroChatSticker? tryParse(String value) {
     if (!value.startsWith(messagePrefix)) return null;
+
     final encoded = value.substring(messagePrefix.length).trim();
+
     if (encoded.isEmpty || encoded.length > 512) return null;
 
     try {
       final decoded = jsonDecode(
         utf8.decode(base64Url.decode(base64Url.normalize(encoded))),
       );
+
       if (decoded is! Map || decoded['version'] != 1) return null;
+
       final id = decoded['stickerId'];
+
       if (id is! String) return null;
+
       return Sa7biHeroChatStickerCatalog.byId[id];
     } catch (_) {
       return null;
@@ -60,7 +68,7 @@ class Sa7biHeroChatSticker {
 class Sa7biHeroChatStickerCatalog {
   Sa7biHeroChatStickerCatalog._();
 
-  /// هذه هي الملصقات الجديدة التي تظهر للمستخدم: تسعة ملصقات HERO فقط.
+  /// الملصقات المتحركة القديمة الموجودة في المشروع.
   static const List<Sa7biHeroChatSticker> animatedGifs =
       <Sa7biHeroChatSticker>[
     Sa7biHeroChatSticker(
@@ -119,13 +127,73 @@ class Sa7biHeroChatStickerCatalog {
     ),
   ];
 
-  /// لا نعرض GIF على أنها مجسمات GLB ثلاثية الأبعاد.
-  /// أبقينا القائمة موجودة لتوافق أي كود قديم يشير إليها.
+  /// GIFs الجديدة من حزمة المرحلة الأولى.
+  static const List<Sa7biHeroChatSticker> phase1AnimatedGifs =
+      <Sa7biHeroChatSticker>[
+    Sa7biHeroChatSticker(
+      id: 'phase1_chest_energy',
+      title: 'طاقة HERO',
+      assetPath:
+          'assets/3d/hero_identity/gifs/hero_chest_energy_pulse.gif',
+      type: Sa7biHeroChatStickerType.animatedGif,
+    ),
+    Sa7biHeroChatSticker(
+      id: 'phase1_icon_idle',
+      title: 'أيقونة HERO',
+      assetPath:
+          'assets/3d/hero_identity/gifs/hero_icon_energy_idle.gif',
+      type: Sa7biHeroChatStickerType.animatedGif,
+    ),
+  ];
+
+  /// الصور الثابتة الجديدة من حزمة المرحلة الأولى.
+  static const List<Sa7biHeroChatSticker> staticImages =
+      <Sa7biHeroChatSticker>[
+    Sa7biHeroChatSticker(
+      id: 'phase1_full_identity',
+      title: 'HERO كامل',
+      assetPath:
+          'assets/3d/hero_identity/stickers/hero_full_identity.png',
+      type: Sa7biHeroChatStickerType.staticImage,
+    ),
+    Sa7biHeroChatSticker(
+      id: 'phase1_upper_body',
+      title: 'HERO العلوي',
+      assetPath:
+          'assets/3d/hero_identity/stickers/hero_upper_body.png',
+      type: Sa7biHeroChatStickerType.staticImage,
+    ),
+    Sa7biHeroChatSticker(
+      id: 'phase1_face_shield',
+      title: 'الوجه والدرع',
+      assetPath:
+          'assets/3d/hero_identity/stickers/hero_face_and_shield.png',
+      type: Sa7biHeroChatStickerType.staticImage,
+    ),
+    Sa7biHeroChatSticker(
+      id: 'phase1_greeting',
+      title: 'ترحيب HERO',
+      assetPath:
+          'assets/3d/hero_identity/stickers/hero_greeting_base.png',
+      type: Sa7biHeroChatStickerType.staticImage,
+    ),
+  ];
+
+  /// جميع الملصقات التي تظهر في نافذة الاختيار.
+  static final List<Sa7biHeroChatSticker> pickerStickers =
+      List<Sa7biHeroChatSticker>.unmodifiable(
+    <Sa7biHeroChatSticker>[
+      ...animatedGifs,
+      ...phase1AnimatedGifs,
+      ...staticImages,
+    ],
+  );
+
+  /// لا نعرض GIF على أنها مجسم GLB ثلاثي الأبعاد.
   static const List<Sa7biHeroChatSticker> threeDimensional =
       <Sa7biHeroChatSticker>[];
 
-  /// توافق رجعي: الرسائل القديمة ذات معرّفات 3d_* ستظل تظهر كـ GIF
-  /// صحيحة، من دون الادعاء بأنها حركات GLB فعلية.
+  /// توافق رجعي مع الرسائل القديمة.
   static const List<Sa7biHeroChatSticker> _legacyGifAliases =
       <Sa7biHeroChatSticker>[
     Sa7biHeroChatSticker(
@@ -184,8 +252,7 @@ class Sa7biHeroChatStickerCatalog {
     ),
   ];
 
-  /// محفوظة فقط لعرض الرسائل القديمة التي أُرسلت قبل إزالة تبويب المؤسس.
-  /// لا تُعرض هذه الصورة في نافذة اختيار الملصقات الجديدة.
+  /// محفوظة لعرض الرسائل القديمة فقط.
   static const List<Sa7biHeroChatSticker> founderPortraits =
       <Sa7biHeroChatSticker>[
     Sa7biHeroChatSticker(
@@ -199,7 +266,7 @@ class Sa7biHeroChatStickerCatalog {
   static final List<Sa7biHeroChatSticker> all =
       List<Sa7biHeroChatSticker>.unmodifiable(
     <Sa7biHeroChatSticker>[
-      ...animatedGifs,
+      ...pickerStickers,
       ..._legacyGifAliases,
       ...founderPortraits,
     ],
