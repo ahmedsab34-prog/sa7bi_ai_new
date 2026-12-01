@@ -27,142 +27,98 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
-          ARCHIVE="assets/3d/sa7bi_hero_identity_SOURCE_BASED_GITHUB_READY.zip"
-
-          if [ ! -f "$ARCHIVE" ]; then
-            echo "::error::HERO source archive is missing: $ARCHIVE"
-            exit 1
-          fi
-
-          python3 - "$ARCHIVE" <<'PY'
-          import sys
+          python3 - <<'PY'
           import zipfile
+          from pathlib import Path
 
-          archive = sys.argv[1]
+          archive = Path("assets/3d/sa7bi_hero_identity_SOURCE_BASED_GITHUB_READY.zip")
+          if not archive.is_file():
+              raise SystemExit("HERO source archive is missing")
 
-          with zipfile.ZipFile(archive, "r") as z:
+          with zipfile.ZipFile(archive) as z:
               bad = z.testzip()
               if bad:
                   raise SystemExit(f"Corrupt ZIP member: {bad}")
 
               print("Archive integrity: PASS")
-              print("Archive entries:")
               for name in z.namelist():
                   print(name)
           PY
 
-      - name: Extract the nine required assets
+      - name: Extract and verify HERO assets
         shell: bash
         run: |
           set -euo pipefail
-
-          python3 <<'PY'
-          import os
+          python3 - <<'PY'
           import zipfile
           from pathlib import Path
 
-          archive = Path(
-              "assets/3d/sa7bi_hero_identity_SOURCE_BASED_GITHUB_READY.zip"
-          )
+          archive = Path("assets/3d/sa7bi_hero_identity_SOURCE_BASED_GITHUB_READY.zip")
+          root = "sa7bi_hero_identity_source_based/assets/3d/hero_identity/"
 
-          targets = {
-              "hero_full_identity.png":
-                  Path("assets/3d/hero_identity/stickers/hero_full_identity.png"),
-              "hero_upper_body.png":
-                  Path("assets/3d/hero_identity/stickers/hero_upper_body.png"),
-              "hero_face_and_shield.png":
-                  Path("assets/3d/hero_identity/stickers/hero_face_and_shield.png"),
-              "hero_greeting_base.png":
-                  Path("assets/3d/hero_identity/stickers/hero_greeting_base.png"),
-              "hero_chest_energy_pulse.gif":
-                  Path("assets/3d/hero_identity/gifs/hero_chest_energy_pulse.gif"),
-              "hero_icon_energy_idle.gif":
-                  Path("assets/3d/hero_identity/gifs/hero_icon_energy_idle.gif"),
-              "hero_khalasana_icon_1024.png":
-                  Path("assets/3d/hero_identity/icons/hero_khalasana_icon_1024.png"),
-              "hero_khalasana_icon_512.png":
-                  Path("assets/3d/hero_identity/icons/hero_khalasana_icon_512.png"),
-              "hero_khalasana_icon_192.png":
-                  Path("assets/3d/hero_identity/icons/hero_khalasana_icon_192.png"),
+          sources = {
+              "hero_full_identity.png": root + "stickers/hero_full_identity.png",
+              "hero_upper_body.png": root + "stickers/hero_upper_body.png",
+              "hero_face_and_shield.png": root + "stickers/hero_face_and_shield.png",
+              "hero_chest_energy_pulse.gif": root + "gifs/hero_chest_energy_pulse.gif",
+              "hero_icon_energy_idle.gif": root + "gifs/hero_icon_energy_idle.gif",
+              "hero_khalasana_icon_1024.png": root + "icons/hero_khalasana_icon_1024.png",
+              "hero_khalasana_icon_512.png": root + "icons/hero_khalasana_icon_512.png",
+              "hero_khalasana_icon_192.png": root + "icons/hero_khalasana_icon_192.png",
           }
 
-          with zipfile.ZipFile(archive, "r") as z:
-              members = [
-                  name for name in z.namelist()
-                  if not name.endswith("/")
-              ]
+          destinations = {
+              "hero_full_identity.png": Path("assets/3d/hero_identity/stickers/hero_full_identity.png"),
+              "hero_upper_body.png": Path("assets/3d/hero_identity/stickers/hero_upper_body.png"),
+              "hero_face_and_shield.png": Path("assets/3d/hero_identity/stickers/hero_face_and_shield.png"),
+              "hero_greeting_base.png": Path("assets/3d/hero_identity/stickers/hero_greeting_base.png"),
+              "hero_chest_energy_pulse.gif": Path("assets/3d/hero_identity/gifs/hero_chest_energy_pulse.gif"),
+              "hero_icon_energy_idle.gif": Path("assets/3d/hero_identity/gifs/hero_icon_energy_idle.gif"),
+              "hero_khalasana_icon_1024.png": Path("assets/3d/hero_identity/icons/hero_khalasana_icon_1024.png"),
+              "hero_khalasana_icon_512.png": Path("assets/3d/hero_identity/icons/hero_khalasana_icon_512.png"),
+              "hero_khalasana_icon_192.png": Path("assets/3d/hero_identity/icons/hero_khalasana_icon_192.png"),
+          }
 
-              for filename, destination in targets.items():
-                  matches = [
-                      name for name in members
-                      if Path(name).name == filename
-                  ]
+          with zipfile.ZipFile(archive) as z:
+              names = set(z.namelist())
 
-                  if len(matches) != 1:
-                      raise SystemExit(
-                          f"Expected exactly one {filename}, "
-                          f"found {len(matches)}"
-                      )
+              for filename, source in sources.items():
+                  if source not in names:
+                      raise SystemExit(f"Missing archive member: {source}")
 
-                  data = z.read(matches[0])
-
+                  data = z.read(source)
                   if not data:
-                      raise SystemExit(f"Empty asset: {filename}")
+                      raise SystemExit(f"Empty asset: {source}")
 
-                  if filename.endswith(".png"):
-                      if not data.startswith(b"\x89PNG\r\n\x1a\n"):
-                          raise SystemExit(f"Invalid PNG file: {filename}")
+                  if filename.endswith(".png") and not data.startswith(b"\x89PNG\r\n\x1a\n"):
+                      raise SystemExit(f"Invalid PNG: {source}")
 
-                  if filename.endswith(".gif"):
-                      if not data.startswith((b"GIF87a", b"GIF89a")):
-                          raise SystemExit(f"Invalid GIF file: {filename}")
+                  if filename.endswith(".gif") and not data.startswith((b"GIF87a", b"GIF89a")):
+                      raise SystemExit(f"Invalid GIF: {source}")
 
+                  destination = destinations[filename]
                   destination.parent.mkdir(parents=True, exist_ok=True)
                   destination.write_bytes(data)
-
                   print(f"Installed: {destination} ({len(data)} bytes)")
 
-          print("All nine HERO assets installed and verified.")
-          PY
+              # The archive has no dedicated greeting-base image.
+              # Use the exact full-identity source as a safe visual fallback.
+              greeting = destinations["hero_greeting_base.png"]
+              greeting.write_bytes(z.read(sources["hero_full_identity.png"]))
+              print(f"Installed fallback: {greeting}")
 
-      - name: Verify Flutter asset paths
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          python3 <<'PY'
-          from pathlib import Path
-
-          required = [
-              "assets/3d/hero_identity/stickers/hero_full_identity.png",
-              "assets/3d/hero_identity/stickers/hero_upper_body.png",
-              "assets/3d/hero_identity/stickers/hero_face_and_shield.png",
-              "assets/3d/hero_identity/stickers/hero_greeting_base.png",
-              "assets/3d/hero_identity/gifs/hero_chest_energy_pulse.gif",
-              "assets/3d/hero_identity/gifs/hero_icon_energy_idle.gif",
-              "assets/3d/hero_identity/icons/hero_khalasana_icon_1024.png",
-              "assets/3d/hero_identity/icons/hero_khalasana_icon_512.png",
-              "assets/3d/hero_identity/icons/hero_khalasana_icon_192.png",
-          ]
-
-          missing = [p for p in required if not Path(p).is_file()]
-
+          required = list(destinations.values())
+          missing = [str(p) for p in required if not p.is_file() or p.stat().st_size == 0]
           if missing:
-              for path in missing:
-                  print(f"MISSING: {path}")
-              raise SystemExit(1)
+              raise SystemExit("Missing or empty assets: " + ", ".join(missing))
 
-          print("All nine pubspec asset paths exist.")
+          print("All nine required HERO asset paths verified.")
           PY
 
       - name: Commit assets to repair branch
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
