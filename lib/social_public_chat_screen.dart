@@ -425,7 +425,7 @@ class _SocialPublicChatScreenState extends State<SocialPublicChatScreen> {
                     height: 46,
                     child: IgnorePointer(
                       child: Image.asset(
-                        'assets/3d/hero_idle(3).gif',
+                        'assets/3d/hero_identity/gifs/hero_icon_energy_idle.gif',
                         fit: BoxFit.contain,
                         gaplessPlayback: true,
                         errorBuilder: (_, __, ___) => const Icon(
