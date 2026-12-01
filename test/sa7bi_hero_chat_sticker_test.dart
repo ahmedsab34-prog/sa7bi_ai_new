@@ -8,7 +8,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('Sa7bi HERO sticker catalog', () {
-    test('all catalog IDs are unique and message tokens round-trip', () {
+    test('catalog IDs are unique and message tokens round-trip', () {
       final seenIds = <String>{};
 
       for (final sticker in Sa7biHeroChatStickerCatalog.all) {
@@ -26,35 +26,56 @@ void main() {
       }
     });
 
-    test('catalog contains exactly nine animated HERO GIF stickers', () {
+    test('catalog contains only the five approved identity assets', () {
       expect(
-        Sa7biHeroChatStickerCatalog.animatedGifs,
-        hasLength(9),
+        Sa7biHeroChatStickerCatalog.all,
+        hasLength(5),
       );
 
-      for (final sticker in Sa7biHeroChatStickerCatalog.animatedGifs) {
-        expect(
-          sticker.type,
-          Sa7biHeroChatStickerType.animatedGif,
-        );
-        expect(sticker.isThreeDimensional, isFalse);
-      }
-    });
+      expect(
+        Sa7biHeroChatStickerCatalog.pickerStickers,
+        hasLength(5),
+      );
 
-    test('GIF stickers are not incorrectly classified as GLB models', () {
       expect(
         Sa7biHeroChatStickerCatalog.threeDimensional,
         isEmpty,
       );
+    });
 
-      for (final sticker in Sa7biHeroChatStickerCatalog.animatedGifs) {
+    test('only the two approved GIF assets are animated stickers', () {
+      final animated = Sa7biHeroChatStickerCatalog.all
+          .where(
+            (sticker) =>
+                sticker.type == Sa7biHeroChatStickerType.animatedGif,
+          )
+          .toList();
+
+      expect(animated, hasLength(2));
+
+      expect(
+        animated.map((sticker) => sticker.assetPath).toSet(),
+        containsAll({
+          'assets/3d/hero_identity/gifs/hero_chest_energy_pulse.gif',
+          'assets/3d/hero_identity/gifs/hero_icon_energy_idle.gif',
+        }),
+      );
+
+      for (final sticker in animated) {
+        expect(sticker.isThreeDimensional, isFalse);
         expect(sticker.assetPath, endsWith('.gif'));
-        expect(sticker.animationName, isNull);
+        expect(sticker.animationName, isNotNull);
       }
     });
 
-    test('all nine GIF assets exist and have a valid GIF signature', () async {
-      for (final sticker in Sa7biHeroChatStickerCatalog.animatedGifs) {
+    test('approved GIF assets exist and have valid GIF signatures', () async {
+      final animated = Sa7biHeroChatStickerCatalog.all
+          .where(
+            (sticker) =>
+                sticker.type == Sa7biHeroChatStickerType.animatedGif,
+          );
+
+      for (final sticker in animated) {
         final data = await rootBundle.load(sticker.assetPath);
 
         expect(data.lengthInBytes, greaterThan(1000));
@@ -64,46 +85,57 @@ void main() {
       }
     });
 
-    test('legacy sticker IDs remain readable', () {
-      const legacyIds = <String>[
-        '3d_hello',
-        '3d_power',
-        '3d_idle',
-        '3d_smile',
-        '3d_sad',
-        '3d_surprise',
-        '3d_angry',
-        '3d_wink',
-        '3d_blink',
-      ];
+    test('legacy sticker IDs resolve to the approved canonical identity', () {
+      const expectedAliases = <String, String>{
+        '3d_hello': 'hero_identity',
+        '3d_power': 'hero_chest_energy',
+        '3d_idle': 'hero_icon_energy',
+        '3d_smile': 'hero_face_shield',
+        '3d_sad': 'hero_face_shield',
+        '3d_surprise': 'hero_face_shield',
+        '3d_angry': 'hero_face_shield',
+        '3d_wink': 'hero_face_shield',
+        '3d_blink': 'hero_face_shield',
+        'gif_hello': 'hero_identity',
+        'gif_power': 'hero_chest_energy',
+        'gif_idle': 'hero_icon_energy',
+        'gif_smile': 'hero_face_shield',
+        'gif_sad': 'hero_face_shield',
+        'gif_surprise': 'hero_face_shield',
+        'gif_angry': 'hero_face_shield',
+        'gif_wink': 'hero_face_shield',
+        'gif_blink': 'hero_face_shield',
+        'phase1_full_identity': 'hero_identity',
+        'phase1_face_shield': 'hero_face_shield',
+        'phase1_icon_idle': 'hero_icon_energy',
+        'phase1_chest_energy': 'hero_chest_energy',
+      };
 
-      for (final id in legacyIds) {
-        final sticker = Sa7biHeroChatStickerCatalog.byId[id];
+      for (final entry in expectedAliases.entries) {
+        final sticker = Sa7biHeroChatStickerCatalog.byId[entry.key];
 
-        expect(sticker, isNotNull);
-        expect(
-          sticker!.type,
-          Sa7biHeroChatStickerType.animatedGif,
-        );
+        expect(sticker, isNotNull, reason: entry.key);
+        expect(sticker!.id, entry.value);
 
         final restored = Sa7biHeroChatSticker.tryParse(
           sticker.toMessageText(),
         );
 
-        expect(restored?.id, id);
+        expect(restored, isNotNull);
+        expect(restored!.id, entry.value);
       }
     });
 
-    test('founder portrait is not included in the new HERO GIF choices', () {
+    test('founder portrait is not a separate HERO sticker', () {
       expect(
-        Sa7biHeroChatStickerCatalog.animatedGifs.any(
+        Sa7biHeroChatStickerCatalog.all.any(
           (sticker) => sticker.id == 'founder_portrait',
         ),
         isFalse,
       );
     });
 
-    test('ordinary text and malformed sticker tokens are rejected', () {
+    test('ordinary text and malformed tokens are rejected', () {
       expect(
         Sa7biHeroChatSticker.tryParse('عامل إيه يا صاحبي؟'),
         isNull,
