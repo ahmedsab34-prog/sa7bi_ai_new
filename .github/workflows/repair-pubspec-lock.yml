@@ -1,0 +1,110 @@
+
+name: Repair Flutter pubspec.lock
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sa7bi-pubspec-lock-repair
+  cancel-in-progress: false
+
+jobs:
+  regenerate-lockfile:
+    name: Regenerate and commit pubspec.lock
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Verify repository and branch
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test "$GITHUB_REPOSITORY" = "ahmedsab34-prog/sa7bi_ai_new"
+          test "$GITHUB_REF" = "refs/heads/fix/build-692-network-client-lifecycle"
+
+      - name: Checkout repair branch
+        uses: actions/checkout@v4
+        with:
+          ref: fix/build-692-network-client-lifecycle
+          fetch-depth: 1
+          persist-credentials: true
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.38.1"
+          channel: stable
+          cache: true
+
+      - name: Regenerate Flutter lockfile
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          flutter --version
+          flutter pub get
+
+          test -s pubspec.lock
+          git diff --check
+
+      - name: Ensure only pubspec.lock changed
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          CHANGED="$(git status --porcelain)"
+
+          if [ -z "$CHANGED" ]; then
+            echo "pubspec.lock is already up to date."
+            exit 0
+          fi
+
+          echo "$CHANGED"
+
+          if [ "$(git status --porcelain | wc -l)" -ne 1 ]; then
+            echo "::error::Unexpected files changed. Nothing will be committed."
+            exit 1
+          fi
+
+          if ! git status --porcelain | grep -Eq '^[ MARCUD?!]{0,2} pubspec\.lock$'; then
+            echo "::error::Only pubspec.lock may be committed."
+            exit 1
+          fi
+
+      - name: Commit corrected lockfile
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if git diff --quiet -- pubspec.lock; then
+            echo "No lockfile changes are required."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -- pubspec.lock
+          git commit -m "fix: regenerate Flutter dependency lockfile"
+
+          git push origin HEAD:fix/build-692-network-client-lifecycle
+
+      - name: Report result
+        shell: bash
+        run: |
+          {
+            echo "## Flutter lockfile repair"
+            echo
+            echo "- Branch: fix/build-692-network-client-lifecycle"
+            echo "- Flutter: 3.38.1"
+            echo "- File: pubspec.lock"
+            echo "- Workers deployed: NO"
+            echo "- APK published: NO"
+            echo "- Cloudflare settings changed: NO"
+            echo
+            echo "The corrected lockfile is committed if dependency resolution succeeded."
+          } >> "$GITHUB_STEP_SUMMARY"
