@@ -23,102 +23,181 @@ jobs:
           ref: fix/build-692-network-client-lifecycle
           fetch-depth: 0
 
-      - name: Verify source archive
+      - name: Verify HERO source archive
         shell: bash
         run: |
           set -euo pipefail
+
           python3 - <<'PY'
           import zipfile
           from pathlib import Path
 
-          archive = Path("assets/3d/sa7bi_hero_identity_SOURCE_BASED_GITHUB_READY.zip")
-          if not archive.is_file():
-              raise SystemExit("HERO source archive is missing")
+          archive = Path(
+              "assets/3d/sa7bi_hero_identity_SOURCE_BASED_GITHUB_READY.zip"
+          )
 
-          with zipfile.ZipFile(archive) as z:
+          if not archive.is_file():
+              raise SystemExit(f"Archive not found: {archive}")
+
+          with zipfile.ZipFile(archive, "r") as z:
               bad = z.testzip()
               if bad:
                   raise SystemExit(f"Corrupt ZIP member: {bad}")
 
-              print("Archive integrity: PASS")
+              print("ZIP integrity: PASS")
+              print("Archive members:")
               for name in z.namelist():
                   print(name)
           PY
 
-      - name: Extract and verify HERO assets
+      - name: Extract and verify all nine HERO assets
         shell: bash
         run: |
           set -euo pipefail
+
           python3 - <<'PY'
           import zipfile
           from pathlib import Path
 
-          archive = Path("assets/3d/sa7bi_hero_identity_SOURCE_BASED_GITHUB_READY.zip")
-          root = "sa7bi_hero_identity_source_based/assets/3d/hero_identity/"
+          archive = Path(
+              "assets/3d/sa7bi_hero_identity_SOURCE_BASED_GITHUB_READY.zip"
+          )
 
-          sources = {
-              "hero_full_identity.png": root + "stickers/hero_full_identity.png",
-              "hero_upper_body.png": root + "stickers/hero_upper_body.png",
-              "hero_face_and_shield.png": root + "stickers/hero_face_and_shield.png",
-              "hero_chest_energy_pulse.gif": root + "gifs/hero_chest_energy_pulse.gif",
-              "hero_icon_energy_idle.gif": root + "gifs/hero_icon_energy_idle.gif",
-              "hero_khalasana_icon_1024.png": root + "icons/hero_khalasana_icon_1024.png",
-              "hero_khalasana_icon_512.png": root + "icons/hero_khalasana_icon_512.png",
-              "hero_khalasana_icon_192.png": root + "icons/hero_khalasana_icon_192.png",
-          }
+          source_names = [
+              "hero_full_identity.png",
+              "hero_upper_body.png",
+              "hero_face_and_shield.png",
+              "hero_chest_energy_pulse.gif",
+              "hero_icon_energy_idle.gif",
+              "hero_khalasana_icon_1024.png",
+              "hero_khalasana_icon_512.png",
+              "hero_khalasana_icon_192.png",
+          ]
 
           destinations = {
-              "hero_full_identity.png": Path("assets/3d/hero_identity/stickers/hero_full_identity.png"),
-              "hero_upper_body.png": Path("assets/3d/hero_identity/stickers/hero_upper_body.png"),
-              "hero_face_and_shield.png": Path("assets/3d/hero_identity/stickers/hero_face_and_shield.png"),
-              "hero_greeting_base.png": Path("assets/3d/hero_identity/stickers/hero_greeting_base.png"),
-              "hero_chest_energy_pulse.gif": Path("assets/3d/hero_identity/gifs/hero_chest_energy_pulse.gif"),
-              "hero_icon_energy_idle.gif": Path("assets/3d/hero_identity/gifs/hero_icon_energy_idle.gif"),
-              "hero_khalasana_icon_1024.png": Path("assets/3d/hero_identity/icons/hero_khalasana_icon_1024.png"),
-              "hero_khalasana_icon_512.png": Path("assets/3d/hero_identity/icons/hero_khalasana_icon_512.png"),
-              "hero_khalasana_icon_192.png": Path("assets/3d/hero_identity/icons/hero_khalasana_icon_192.png"),
+              "hero_full_identity.png":
+                  Path("assets/3d/hero_identity/stickers/hero_full_identity.png"),
+
+              "hero_upper_body.png":
+                  Path("assets/3d/hero_identity/stickers/hero_upper_body.png"),
+
+              "hero_face_and_shield.png":
+                  Path("assets/3d/hero_identity/stickers/hero_face_and_shield.png"),
+
+              "hero_greeting_base.png":
+                  Path("assets/3d/hero_identity/stickers/hero_greeting_base.png"),
+
+              "hero_chest_energy_pulse.gif":
+                  Path("assets/3d/hero_identity/gifs/hero_chest_energy_pulse.gif"),
+
+              "hero_icon_energy_idle.gif":
+                  Path("assets/3d/hero_identity/gifs/hero_icon_energy_idle.gif"),
+
+              "hero_khalasana_icon_1024.png":
+                  Path("assets/3d/hero_identity/icons/hero_khalasana_icon_1024.png"),
+
+              "hero_khalasana_icon_512.png":
+                  Path("assets/3d/hero_identity/icons/hero_khalasana_icon_512.png"),
+
+              "hero_khalasana_icon_192.png":
+                  Path("assets/3d/hero_identity/icons/hero_khalasana_icon_192.png"),
           }
 
-          with zipfile.ZipFile(archive) as z:
-              names = set(z.namelist())
+          def validate_asset(filename, data):
+              if not data:
+                  raise SystemExit(f"Empty asset: {filename}")
 
-              for filename, source in sources.items():
-                  if source not in names:
-                      raise SystemExit(f"Missing archive member: {source}")
+              if filename.endswith(".png"):
+                  if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+                      raise SystemExit(f"Invalid PNG signature: {filename}")
 
-                  data = z.read(source)
-                  if not data:
-                      raise SystemExit(f"Empty asset: {source}")
+              elif filename.endswith(".gif"):
+                  if not data.startswith((b"GIF87a", b"GIF89a")):
+                      raise SystemExit(f"Invalid GIF signature: {filename}")
 
-                  if filename.endswith(".png") and not data.startswith(b"\x89PNG\r\n\x1a\n"):
-                      raise SystemExit(f"Invalid PNG: {source}")
+          with zipfile.ZipFile(archive, "r") as z:
+              members = [
+                  name for name in z.namelist()
+                  if not name.endswith("/")
+              ]
 
-                  if filename.endswith(".gif") and not data.startswith((b"GIF87a", b"GIF89a")):
-                      raise SystemExit(f"Invalid GIF: {source}")
+              extracted = {}
 
-                  destination = destinations[filename]
-                  destination.parent.mkdir(parents=True, exist_ok=True)
-                  destination.write_bytes(data)
-                  print(f"Installed: {destination} ({len(data)} bytes)")
+              for filename in source_names:
+                  matches = [
+                      name for name in members
+                      if Path(name).name == filename
+                  ]
 
-              # The archive has no dedicated greeting-base image.
-              # Use the exact full-identity source as a safe visual fallback.
-              greeting = destinations["hero_greeting_base.png"]
-              greeting.write_bytes(z.read(sources["hero_full_identity.png"]))
-              print(f"Installed fallback: {greeting}")
+                  if len(matches) != 1:
+                      raise SystemExit(
+                          f"Expected exactly one {filename}; "
+                          f"found {len(matches)}. "
+                          f"Matches: {matches}"
+                      )
 
-          required = list(destinations.values())
-          missing = [str(p) for p in required if not p.is_file() or p.stat().st_size == 0]
+                  data = z.read(matches[0])
+                  validate_asset(filename, data)
+                  extracted[filename] = data
+
+                  print(
+                      f"Verified source: {matches[0]} "
+                      f"({len(data)} bytes)"
+                  )
+
+          # Install the eight original assets.
+          for filename, data in extracted.items():
+              destination = destinations[filename]
+              destination.parent.mkdir(parents=True, exist_ok=True)
+              destination.write_bytes(data)
+
+              print(
+                  f"Installed: {destination} "
+                  f"({len(data)} bytes)"
+              )
+
+          # The ZIP does not contain a separate greeting-base image.
+          # Create a fallback using the original full HERO identity image.
+          greeting_data = extracted["hero_full_identity.png"]
+          validate_asset("hero_greeting_base.png", greeting_data)
+
+          greeting_path = destinations["hero_greeting_base.png"]
+          greeting_path.parent.mkdir(parents=True, exist_ok=True)
+          greeting_path.write_bytes(greeting_data)
+
+          print(
+              f"Installed fallback: {greeting_path} "
+              f"({len(greeting_data)} bytes)"
+          )
+
+          # Verify all nine final Flutter asset paths.
+          missing = []
+
+          for filename, path in destinations.items():
+              if not path.is_file() or path.stat().st_size == 0:
+                  missing.append(str(path))
+                  continue
+
+              validate_asset(filename, path.read_bytes())
+
           if missing:
-              raise SystemExit("Missing or empty assets: " + ", ".join(missing))
+              raise SystemExit(
+                  "Missing or invalid assets: " + ", ".join(missing)
+              )
 
-          print("All nine required HERO asset paths verified.")
+          if len(destinations) != 9:
+              raise SystemExit(
+                  f"Expected 9 destination assets, found {len(destinations)}"
+              )
+
+          print("SUCCESS: All nine HERO assets installed and verified.")
           PY
 
-      - name: Commit assets to repair branch
+      - name: Commit HERO assets to repair branch
         shell: bash
         run: |
           set -euo pipefail
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
@@ -128,9 +207,38 @@ jobs:
             assets/3d/hero_identity/icons
 
           if git diff --cached --quiet; then
-            echo "No asset changes to commit."
+            echo "All HERO assets already exist; no commit required."
             exit 0
           fi
 
-          git commit -m "fix(hero): install required identity assets"
+          git commit -m "fix(hero): install and verify all identity assets"
+
           git push origin HEAD:fix/build-692-network-client-lifecycle
+
+      - name: Final asset path verification
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          required_files=(
+            assets/3d/hero_identity/stickers/hero_full_identity.png
+            assets/3d/hero_identity/stickers/hero_upper_body.png
+            assets/3d/hero_identity/stickers/hero_face_and_shield.png
+            assets/3d/hero_identity/stickers/hero_greeting_base.png
+            assets/3d/hero_identity/gifs/hero_chest_energy_pulse.gif
+            assets/3d/hero_identity/gifs/hero_icon_energy_idle.gif
+            assets/3d/hero_identity/icons/hero_khalasana_icon_1024.png
+            assets/3d/hero_identity/icons/hero_khalasana_icon_512.png
+            assets/3d/hero_identity/icons/hero_khalasana_icon_192.png
+          )
+
+          for file in "${required_files[@]}"; do
+            test -s "$file" || {
+              echo "::error::Missing asset: $file"
+              exit 1
+            }
+
+            echo "PASS: $file"
+          done
+
+          echo "All nine HERO asset paths are present."
