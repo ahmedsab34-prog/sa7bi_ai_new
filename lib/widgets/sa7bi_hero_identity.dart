@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 
 enum Sa7biHeroMood {
@@ -162,7 +161,7 @@ class _Sa7biHeroIdentityState extends State<Sa7biHeroIdentity>
                 fit: StackFit.expand,
                 children: [
                   Image.asset(
-                    'assets/3d/sa7bi_hero_master.png',
+                    'assets/3d/hero_identity/stickers/hero_full_identity.png',
                     fit: widget.fit,
                     alignment: Alignment.center,
                     filterQuality: FilterQuality.high,
