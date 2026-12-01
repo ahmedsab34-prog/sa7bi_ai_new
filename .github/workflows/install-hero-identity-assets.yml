@@ -1,0 +1,180 @@
+
+name: Install HERO Identity Assets
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: install-hero-identity-assets
+  cancel-in-progress: false
+
+jobs:
+  install-assets:
+    name: Extract and verify HERO assets
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repair branch
+        uses: actions/checkout@v4
+        with:
+          ref: fix/build-692-network-client-lifecycle
+          fetch-depth: 0
+
+      - name: Verify source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ARCHIVE="assets/3d/sa7bi_hero_identity_SOURCE_BASED_GITHUB_READY.zip"
+
+          if [ ! -f "$ARCHIVE" ]; then
+            echo "::error::HERO source archive is missing: $ARCHIVE"
+            exit 1
+          fi
+
+          python3 - "$ARCHIVE" <<'PY'
+          import sys
+          import zipfile
+
+          archive = sys.argv[1]
+
+          with zipfile.ZipFile(archive, "r") as z:
+              bad = z.testzip()
+              if bad:
+                  raise SystemExit(f"Corrupt ZIP member: {bad}")
+
+              print("Archive integrity: PASS")
+              print("Archive entries:")
+              for name in z.namelist():
+                  print(name)
+          PY
+
+      - name: Extract the nine required assets
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 <<'PY'
+          import os
+          import zipfile
+          from pathlib import Path
+
+          archive = Path(
+              "assets/3d/sa7bi_hero_identity_SOURCE_BASED_GITHUB_READY.zip"
+          )
+
+          targets = {
+              "hero_full_identity.png":
+                  Path("assets/3d/hero_identity/stickers/hero_full_identity.png"),
+              "hero_upper_body.png":
+                  Path("assets/3d/hero_identity/stickers/hero_upper_body.png"),
+              "hero_face_and_shield.png":
+                  Path("assets/3d/hero_identity/stickers/hero_face_and_shield.png"),
+              "hero_greeting_base.png":
+                  Path("assets/3d/hero_identity/stickers/hero_greeting_base.png"),
+              "hero_chest_energy_pulse.gif":
+                  Path("assets/3d/hero_identity/gifs/hero_chest_energy_pulse.gif"),
+              "hero_icon_energy_idle.gif":
+                  Path("assets/3d/hero_identity/gifs/hero_icon_energy_idle.gif"),
+              "hero_khalasana_icon_1024.png":
+                  Path("assets/3d/hero_identity/icons/hero_khalasana_icon_1024.png"),
+              "hero_khalasana_icon_512.png":
+                  Path("assets/3d/hero_identity/icons/hero_khalasana_icon_512.png"),
+              "hero_khalasana_icon_192.png":
+                  Path("assets/3d/hero_identity/icons/hero_khalasana_icon_192.png"),
+          }
+
+          with zipfile.ZipFile(archive, "r") as z:
+              members = [
+                  name for name in z.namelist()
+                  if not name.endswith("/")
+              ]
+
+              for filename, destination in targets.items():
+                  matches = [
+                      name for name in members
+                      if Path(name).name == filename
+                  ]
+
+                  if len(matches) != 1:
+                      raise SystemExit(
+                          f"Expected exactly one {filename}, "
+                          f"found {len(matches)}"
+                      )
+
+                  data = z.read(matches[0])
+
+                  if not data:
+                      raise SystemExit(f"Empty asset: {filename}")
+
+                  if filename.endswith(".png"):
+                      if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+                          raise SystemExit(f"Invalid PNG file: {filename}")
+
+                  if filename.endswith(".gif"):
+                      if not data.startswith((b"GIF87a", b"GIF89a")):
+                          raise SystemExit(f"Invalid GIF file: {filename}")
+
+                  destination.parent.mkdir(parents=True, exist_ok=True)
+                  destination.write_bytes(data)
+
+                  print(f"Installed: {destination} ({len(data)} bytes)")
+
+          print("All nine HERO assets installed and verified.")
+          PY
+
+      - name: Verify Flutter asset paths
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 <<'PY'
+          from pathlib import Path
+
+          required = [
+              "assets/3d/hero_identity/stickers/hero_full_identity.png",
+              "assets/3d/hero_identity/stickers/hero_upper_body.png",
+              "assets/3d/hero_identity/stickers/hero_face_and_shield.png",
+              "assets/3d/hero_identity/stickers/hero_greeting_base.png",
+              "assets/3d/hero_identity/gifs/hero_chest_energy_pulse.gif",
+              "assets/3d/hero_identity/gifs/hero_icon_energy_idle.gif",
+              "assets/3d/hero_identity/icons/hero_khalasana_icon_1024.png",
+              "assets/3d/hero_identity/icons/hero_khalasana_icon_512.png",
+              "assets/3d/hero_identity/icons/hero_khalasana_icon_192.png",
+          ]
+
+          missing = [p for p in required if not Path(p).is_file()]
+
+          if missing:
+              for path in missing:
+                  print(f"MISSING: {path}")
+              raise SystemExit(1)
+
+          print("All nine pubspec asset paths exist.")
+          PY
+
+      - name: Commit assets to repair branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add \
+            assets/3d/hero_identity/stickers \
+            assets/3d/hero_identity/gifs \
+            assets/3d/hero_identity/icons
+
+          if git diff --cached --quiet; then
+            echo "No asset changes to commit."
+            exit 0
+          fi
+
+          git commit -m "fix(hero): install required identity assets"
+          git push origin HEAD:fix/build-692-network-client-lifecycle
