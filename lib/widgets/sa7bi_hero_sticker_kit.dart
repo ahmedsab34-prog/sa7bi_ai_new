@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 
 import '../models/sa7bi_hero_chat_sticker.dart';
@@ -5,11 +6,9 @@ import '../models/social_sticker.dart';
 import 'social_sticker_kit.dart';
 
 /// اختيار ملصقات HERO والملصقات التقليدية.
-/// لا تظهر صورة المؤسس ضمن الملصقات الجديدة.
 class Sa7biHeroStickerPicker {
   Sa7biHeroStickerPicker._();
 
-  /// ترجع نص الرسالة المشفر الجاهز للإرسال والحفظ.
   static Future<String?> show(BuildContext context) {
     return showModalBottomSheet<String>(
       context: context,
@@ -81,14 +80,12 @@ class _Sa7biHeroStickerPickerSheet extends StatelessWidget {
   }
 }
 
-/// يعرض GIFs الخاصة بشخصية HERO فقط.
-/// لا يعرض صورة المؤسس ولا يحوّل GIF إلى مجسم GLB.
 class _HeroStickersTab extends StatelessWidget {
   const _HeroStickersTab();
 
   @override
   Widget build(BuildContext context) {
-    final stickers = Sa7biHeroChatStickerCatalog.animatedGifs;
+    final stickers = Sa7biHeroChatStickerCatalog.pickerStickers;
 
     if (stickers.isEmpty) {
       return const Center(
@@ -179,8 +176,6 @@ class _HeroStickerTile extends StatelessWidget {
   }
 }
 
-/// يعرض الملصقات التقليدية من الكتالوج الأصلي.
-/// يحافظ على صيغة الرسالة المتوافقة مع النظام الحالي.
 class _TraditionalStickersTab extends StatelessWidget {
   const _TraditionalStickersTab();
 
@@ -247,8 +242,7 @@ class _TraditionalStickersTab extends StatelessWidget {
   }
 }
 
-/// عنصر عرض موحد لرسائل ملصقات HERO والملصقات التقليدية.
-/// يستقبل نص الرسالة المشفر وليس مسار ملف الصورة.
+/// عرض رسائل HERO والملصقات التقليدية.
 class Sa7biHeroChatStickerMessageView
     extends StatelessWidget {
   const Sa7biHeroChatStickerMessageView({
