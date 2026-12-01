@@ -67,6 +67,7 @@ flutter:
     - file_00000000b58881f4b9d70abfa1298442.png
     - assets/3d/sa7bi_hero.glb
     - assets/3d/sa7bi_hero_master.png
+
     - "assets/3d/hero_hello(3).gif"
     - "assets/3d/hero_power(3).gif"
     - "assets/3d/hero_idle(3).gif"
@@ -76,3 +77,15 @@ flutter:
     - "assets/3d/hero_angry(3).gif"
     - assets/3d/hero_wink.gif
     - assets/3d/hero_blink.gif
+
+    - assets/3d/hero_identity/stickers/hero_full_identity.png
+    - assets/3d/hero_identity/stickers/hero_upper_body.png
+    - assets/3d/hero_identity/stickers/hero_face_and_shield.png
+    - assets/3d/hero_identity/stickers/hero_greeting_base.png
+
+    - assets/3d/hero_identity/gifs/hero_chest_energy_pulse.gif
+    - assets/3d/hero_identity/gifs/hero_icon_energy_idle.gif
+
+    - assets/3d/hero_identity/icons/hero_khalasana_icon_1024.png
+    - assets/3d/hero_identity/icons/hero_khalasana_icon_512.png
+    - assets/3d/hero_identity/icons/hero_khalasana_icon_192.png
