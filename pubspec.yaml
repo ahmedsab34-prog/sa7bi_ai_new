@@ -24,7 +24,6 @@ dependencies:
   http: ^1.2.2
   cronet_http: ^1.10.0
   webview_flutter: ^4.13.0
-  model_viewer_plus: ^1.9.3
   video_player: ^2.9.5
   shared_preferences: ^2.3.2
 
@@ -65,23 +64,9 @@ flutter:
   assets:
     - app_icon.png
     - file_00000000b58881f4b9d70abfa1298442.png
-    - assets/3d/sa7bi_hero.glb
-    - assets/3d/sa7bi_hero_master.png
-
-    - "assets/3d/hero_hello(3).gif"
-    - "assets/3d/hero_power(3).gif"
-    - "assets/3d/hero_idle(3).gif"
-    - "assets/3d/hero_smile(3).gif"
-    - "assets/3d/hero_sad(3).gif"
-    - assets/3d/hero_surprise.gif
-    - "assets/3d/hero_angry(3).gif"
-    - assets/3d/hero_wink.gif
-    - assets/3d/hero_blink.gif
 
     - assets/3d/hero_identity/stickers/hero_full_identity.png
-    - assets/3d/hero_identity/stickers/hero_upper_body.png
     - assets/3d/hero_identity/stickers/hero_face_and_shield.png
-    - assets/3d/hero_identity/stickers/hero_greeting_base.png
 
     - assets/3d/hero_identity/gifs/hero_chest_energy_pulse.gif
     - assets/3d/hero_identity/gifs/hero_icon_energy_idle.gif
