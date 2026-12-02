@@ -20,16 +20,23 @@ void main() {
       expect(keys, isNot(contains(ServiceKeys.general)));
     });
 
-    test('Khalasana displays exactly the same thirteen services', () {
-      expect(khalasanaVisibleServices, hasLength(13));
+    test('Khalasana displays exactly the eight agreed specialties', () {
+      expect(khalasanaVisibleServices, hasLength(8));
 
       expect(
         khalasanaVisibleServices
             .map((service) => service.serviceKey)
             .toList(),
-        sa7biServices
-            .map((service) => service.serviceKey)
-            .toList(),
+        <String>[
+          ServiceKeys.kitchen,
+          ServiceKeys.merchant,
+          ServiceKeys.pharmacy,
+          ServiceKeys.tradesperson,
+          ServiceKeys.worship,
+          ServiceKeys.shopping,
+          ServiceKeys.hobbiesSports,
+          ServiceKeys.podcasts,
+        ],
       );
     });
 
@@ -64,8 +71,6 @@ void main() {
     });
 
     test('legacy social and venting identifiers remain valid internally', () {
-      // لا تظهر الخدمتان كبطاقات تصنيف،
-      // لكننا لا نكسر مفاتيح المحادثات والسجلات القديمة.
       expect(ServiceKeys.isValid(ServiceKeys.social), isTrue);
       expect(ServiceKeys.isValid(ServiceKeys.venting), isTrue);
     });
