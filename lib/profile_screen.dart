@@ -1,4 +1,3 @@
-
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -700,17 +699,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         9,
                         7,
                       ),
-                      child: Column(
-                        children: [
-                          _buildIdentityCard(),
-                          const SizedBox(height: 7),
-                          _buildAiStatusBar(),
-                          const SizedBox(height: 7),
-                          _buildCreditsSection(),
-                          const SizedBox(height: 9),
-                          Expanded(
-                            child: GridView.builder(
+                      child: SingleChildScrollView(
+                        physics: const BouncingScrollPhysics(),
+                        child: Column(
+                          children: [
+                            _buildIdentityCard(),
+                            const SizedBox(height: 7),
+                            _buildAiStatusBar(),
+                            const SizedBox(height: 7),
+                            _buildCreditsSection(),
+                            const SizedBox(height: 9),
+                            GridView.builder(
                               padding: EdgeInsets.zero,
+                              shrinkWrap: true,
                               physics:
                                   const NeverScrollableScrollPhysics(),
                               itemCount: actions.length,
@@ -722,11 +723,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 childAspectRatio: 1.75,
                               ),
                               itemBuilder: (context, index) {
-                                return _buildActionTile(actions[index]);
+                                return _buildActionTile(
+                                  actions[index],
+                                );
                               },
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
             ),
