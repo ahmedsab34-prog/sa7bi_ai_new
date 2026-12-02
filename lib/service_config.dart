@@ -24,11 +24,10 @@ class Sa7biService {
   });
 }
 
-/// الخدمات الثلاثة عشر الظاهرة في شاشة التصنيفات.
+/// سجل خدمات التطبيق الثلاثة عشر.
+/// ليس كل ما في هذا السجل يظهر كتخصص مستقل داخل خلصانة.
 ///
-/// التواصل والفضفضة ليسا من بطاقات التصنيفات.
-/// الرسائل الاجتماعية والفضفضة السرية لهما شاشات منفصلة
-/// داخل تبويب الشات، لذلك لا نحذف مفاتيحهما القديمة.
+/// التواصل والفضفضة لهما شاشات منفصلة داخل تبويب الشات.
 const List<Sa7biService> sa7biServices = [
   Sa7biService(
     serviceKey: ServiceKeys.kitchen,
@@ -227,10 +226,23 @@ const List<Sa7biService> sa7biServices = [
   ),
 ];
 
-/// التخصصات التي تظهر في شريط خلصانة.
-/// القائمة محمية من التعديل وتحتوي على الخدمات الثلاثة عشر فقط.
+/// التخصصات الثمانية المتفق عليها داخل خلصانة فقط.
+/// بقية الخدمات تظل في سجل التطبيق، لكنها ليست أدوات مستقلة في خلصانة.
+const Set<String> _khalasanaServiceKeys = <String>{
+  ServiceKeys.kitchen,
+  ServiceKeys.merchant,
+  ServiceKeys.pharmacy,
+  ServiceKeys.tradesperson,
+  ServiceKeys.worship,
+  ServiceKeys.shopping,
+  ServiceKeys.hobbiesSports,
+  ServiceKeys.podcasts,
+};
+
 List<Sa7biService> get khalasanaVisibleServices {
   return List<Sa7biService>.unmodifiable(
-    sa7biServices,
+    sa7biServices.where(
+      (service) => _khalasanaServiceKeys.contains(service.serviceKey),
+    ),
   );
 }
