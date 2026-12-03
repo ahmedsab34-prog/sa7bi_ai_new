@@ -717,7 +717,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               itemCount: actions.length,
                               gridDelegate:
                                   const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 3,
+                                crossAxisCount: 2,
                                 crossAxisSpacing: 7,
                                 mainAxisSpacing: 7,
                                 childAspectRatio: 1.75,
