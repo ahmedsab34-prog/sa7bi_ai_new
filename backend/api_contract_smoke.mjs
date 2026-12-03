@@ -1,3 +1,4 @@
+
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
@@ -31,53 +32,57 @@ const indexV2Source = await readFile(
   "utf8",
 );
 
-// 1. Flutter and backend must declare the same contract version.
+// 1. Flutter and backend must use the same contract.
 assert.match(
   appConfig,
   /apiContractVersion\s*=\s*'1'/,
-  "Flutter API contract version must be 1.",
 );
 
-assert.equal(
-  API_CONTRACT_VERSION,
-  "1",
-  "Backend API contract version must be 1.",
-);
+assert.equal(API_CONTRACT_VERSION, "1");
 
-// 2. The Flutter network client must send the contract header.
+// 2. Flutter must attach the contract header.
 assert.match(
   networkClient,
-  /X-Sa7bi-API-Contract-Version/,
-  "Flutter network client must send the API contract header.",
+  /request\.headers\[['"]X-Sa7bi-API-Contract-Version['"]\]\s*=\s*AppConfig\.apiContractVersion/,
 );
 
-// 3. Both Worker entry points must enforce the same contract.
-assert.match(
-  indexSource,
-  /rejectIncompatibleApiContract/,
-  "Primary backend router must enforce API contract compatibility.",
-);
+// 3. Both Worker entry points must execute the guard.
+for (const [name, source] of [
+  ["legacy Primary router", indexSource],
+  ["active Primary router", indexV2Source],
+]) {
+  assert.match(
+    source,
+    /const\s+contractResponse\s*=\s*rejectIncompatibleApiContract\(request\)/,
+    `${name}: contract guard must execute.`,
+  );
 
-assert.match(
-  indexV2Source,
-  /rejectIncompatibleApiContract/,
-  "Primary Worker entry point must enforce API contract compatibility.",
-);
+  assert.match(
+    source,
+    /if\s*\(contractResponse\)\s*return\s+contractResponse/,
+    `${name}: incompatible requests must be rejected.`,
+  );
+}
 
-// 4. Health response must expose the contract version.
+// 4. Health must expose contract and source identity.
 assert.match(
   healthSource,
-  /apiContractVersion/,
-  "Health response must expose the API contract version.",
+  /apiContractVersion:\s*API_CONTRACT_VERSION/,
 );
 
-// 5. Legacy clients without a contract header remain accepted.
-const legacyRequest = new Request("https://example.test/health");
+assert.match(
+  healthSource,
+  /sourceCommit:\s*getSourceCommit\(env\)/,
+);
+
+// 5. Legacy clients remain compatible.
+const legacyRequest = new Request(
+  "https://example.test/health",
+);
 
 assert.equal(
   rejectIncompatibleApiContract(legacyRequest),
   null,
-  "Legacy clients without a contract header must remain accepted.",
 );
 
 // 6. Matching clients are accepted.
@@ -85,7 +90,8 @@ const matchingRequest = new Request(
   "https://example.test/health",
   {
     headers: {
-      "X-Sa7bi-API-Contract-Version": API_CONTRACT_VERSION,
+      "X-Sa7bi-API-Contract-Version":
+        API_CONTRACT_VERSION,
     },
   },
 );
@@ -93,10 +99,9 @@ const matchingRequest = new Request(
 assert.equal(
   rejectIncompatibleApiContract(matchingRequest),
   null,
-  "Matching API contract versions must be accepted.",
 );
 
-// 7. Incompatible clients must receive HTTP 426.
+// 7. Incompatible clients receive HTTP 426.
 const incompatibleRequest = new Request(
   "https://example.test/health",
   {
@@ -109,34 +114,38 @@ const incompatibleRequest = new Request(
 const mismatchResponse =
   rejectIncompatibleApiContract(incompatibleRequest);
 
-assert.ok(
-  mismatchResponse,
-  "An incompatible API contract must be rejected.",
-);
+assert.ok(mismatchResponse);
 
 assert.equal(
   mismatchResponse.status,
   426,
-  "An incompatible API contract must return HTTP 426.",
 );
 
 assert.equal(
-  mismatchResponse.headers.get("X-Sa7bi-API-Contract-Version"),
+  mismatchResponse.headers.get(
+    "X-Sa7bi-API-Contract-Version",
+  ),
   API_CONTRACT_VERSION,
-  "Mismatch response must identify the backend contract version.",
 );
 
 const mismatchBody = await mismatchResponse.json();
 
 assert.equal(mismatchBody.ok, false);
-assert.equal(mismatchBody.error, "API_CONTRACT_MISMATCH");
+assert.equal(
+  mismatchBody.error,
+  "API_CONTRACT_MISMATCH",
+);
+
 assert.equal(
   mismatchBody.expectedApiContractVersion,
   API_CONTRACT_VERSION,
 );
+
 assert.equal(
   mismatchBody.receivedApiContractVersion,
   "999",
 );
 
-console.log("PASS: Sa7bi API contract smoke tests.");
+console.log(
+  "PASS: Sa7bi API contract smoke tests.",
+);
