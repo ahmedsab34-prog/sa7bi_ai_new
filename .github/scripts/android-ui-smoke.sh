@@ -1,4 +1,3 @@
-
 #!/usr/bin/env bash
 
 set -uo pipefail
@@ -45,60 +44,34 @@ finish_diagnostics() {
 
 trap finish_diagnostics EXIT
 
-run_test() {
-  local TEST_NAME="$1"
-  local OUTPUT_FILE="$2"
-  local TEST_STATUS=0
+TEST_NAME="Sa7bi AI navigation and official HERO identity smoke test"
+OUTPUT_FILE="flutter-test-navigation.txt"
 
-  echo "=== START: ${TEST_NAME} ==="
+echo "=== START: ${TEST_NAME} ==="
 
-  if flutter test \
-    integration_test/sa7bi_app_smoke_test.dart \
-    --no-pub \
-    -d emulator-5554 \
-    --reporter expanded \
-    --plain-name "${TEST_NAME}" \
-    2>&1 | tee "${DIAG}/${OUTPUT_FILE}"; then
+TEST_STATUS=0
 
-    echo "PASS: ${TEST_NAME}" | tee -a "${DIAG}/test-summary.txt"
-    return 0
-  else
-    TEST_STATUS=$?
-    echo "FAIL: ${TEST_NAME} (exit ${TEST_STATUS})" \
-      | tee -a "${DIAG}/test-summary.txt"
-    return "${TEST_STATUS}"
-  fi
-}
+if flutter test \
+  integration_test/sa7bi_app_smoke_test.dart \
+  --no-pub \
+  -d emulator-5554 \
+  --reporter expanded \
+  --plain-name "${TEST_NAME}" \
+  2>&1 | tee "${DIAG}/${OUTPUT_FILE}"; then
 
-NAV_STATUS=0
-HERO_STATUS=0
-
-run_test \
-  "Sa7bi AI main navigation and HERO smoke test" \
-  "flutter-test-navigation.txt" || NAV_STATUS=$?
-
-echo "=== Checking emulator connection between tests ==="
-
-adb devices -l > "${DIAG}/adb-between-tests.txt" 2>&1 || true
-adb reconnect offline > "${DIAG}/adb-reconnect.txt" 2>&1 || true
-
-if timeout 90s adb wait-for-device; then
-  echo "Emulator connection available for HERO test."
+  echo "PASS: ${TEST_NAME}" | tee -a "${DIAG}/test-summary.txt"
 else
-  echo "Emulator did not reconnect before HERO test."
+  TEST_STATUS=$?
+
+  echo "FAIL: ${TEST_NAME} (exit ${TEST_STATUS})" \
+    | tee -a "${DIAG}/test-summary.txt"
 fi
 
-run_test \
-  "HERO GLB loads all body, expression and viseme clips on Android" \
-  "flutter-test-hero.txt" || HERO_STATUS=$?
+echo "Navigation and HERO identity test exit: ${TEST_STATUS}" \
+  > "${DIAG}/exit-status.txt"
 
-{
-  echo "Navigation test exit: ${NAV_STATUS}"
-  echo "HERO test exit: ${HERO_STATUS}"
-} > "${DIAG}/exit-status.txt"
-
-if [[ "${NAV_STATUS}" -ne 0 || "${HERO_STATUS}" -ne 0 ]]; then
-  exit 1
+if [[ "${TEST_STATUS}" -ne 0 ]]; then
+  exit "${TEST_STATUS}"
 fi
 
-echo "Both Android integration tests passed."
+echo "Android navigation and official HERO identity smoke test passed."
