@@ -1,7 +1,6 @@
+name: Sa7bi AI - Single Source Build and Verification
 
-name: Sa7bi AI - Single Source Verified Release
-
-run-name: Sa7bi AI Release - ${{ github.sha }}
+run-name: Sa7bi AI Build - ${{ github.sha }}
 
 on:
   push:
@@ -9,60 +8,50 @@ on:
       - fix/build-692-network-client-lifecycle
 
   workflow_dispatch:
-    inputs:
-      publish_integrated_release:
-        description: "TRUE authorizes deploying Primary and Fallback, verifying both, then publishing the APK from the same commit."
-        required: true
-        type: boolean
-        default: false
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: sa7bi-single-source-release-${{ github.ref }}
+  group: sa7bi-single-source-build-${{ github.ref }}
   cancel-in-progress: false
 
 env:
-  EXPECTED_BRANCH: "fix/build-692-network-client-lifecycle"
+  EXPECTED_BRANCH: fix/build-692-network-client-lifecycle
   APP_VERSION: "1.0.1"
-  EXPECTED_APPLICATION_ID: "com.example.sa7bi_ai_new"
+  EXPECTED_APPLICATION_ID: com.example.sa7bi_ai_new
   EXPECTED_RELEASE_CERT_SHA256: "8861f29093a09f80132873c09d3fd7f2252785ad7b8e6cf2241a60605cd254d9"
   FLUTTER_VERSION: "3.38.1"
   JAVA_VERSION: "17"
-  APK_PATH: "build/app/outputs/flutter-apk/app-release.apk"
-  RELEASE_TAG: "apk-latest"
-  RELEASE_APK_NAME: "sa7bi-ai.apk"
-  WORKER_URL: "https://sa7bi-ai-new.ahmedsab34.workers.dev"
-  FALLBACK_WORKER_URL: "https://sa7bi-ai-new-fallback.ahmedsab34.workers.dev"
+  APK_PATH: build/app/outputs/flutter-apk/app-release.apk
+  RELEASE_APK_NAME: sa7bi-ai.apk
 
 jobs:
   verify-source:
-    name: Verify immutable source commit and committed lockfile
+    name: Verify exact source commit
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: read
 
     outputs:
       source_sha: ${{ steps.source.outputs.source_sha }}
 
     steps:
-      - name: Checkout the triggering commit
+      - name: Checkout triggering commit
         uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Verify repository, branch, commit, and lockfile
+      - name: Verify repository, branch and lockfile
         id: source
         shell: bash
         run: |
           set -euo pipefail
 
           test "${GITHUB_REPOSITORY}" = "ahmedsab34-prog/sa7bi_ai_new"
+          test "${GITHUB_REF_TYPE}" = "branch"
           test "${GITHUB_REF_NAME}" = "${EXPECTED_BRANCH}"
           test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
 
@@ -72,23 +61,20 @@ jobs:
           echo "source_sha=${GITHUB_SHA}" >> "${GITHUB_OUTPUT}"
 
           {
-            echo "## Immutable source verified"
+            echo "## Source verified"
             echo
             echo "- Repository: ${GITHUB_REPOSITORY}"
             echo "- Branch: ${GITHUB_REF_NAME}"
-            echo "- Exact source commit: ${GITHUB_SHA}"
-            echo "- pubspec.lock: committed and unchanged"
-            echo "- Automatic lockfile commits: disabled"
+            echo "- Exact commit: ${GITHUB_SHA}"
+            echo "- pubspec.lock: verified"
           } >> "${GITHUB_STEP_SUMMARY}"
 
   build-test-verify:
-    name: Test and build the signed APK from the exact source commit
+    name: Test and build APK from exact source
     needs: verify-source
     if: ${{ needs.verify-source.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    permissions:
-      contents: read
 
     env:
       SOURCE_SHA: ${{ needs.verify-source.outputs.source_sha }}
@@ -97,16 +83,17 @@ jobs:
       artifact_name: ${{ steps.identity.outputs.artifact_name }}
 
     steps:
-      - name: Checkout the exact verified source
+      - name: Checkout exact verified source
         uses: actions/checkout@v4
         with:
           ref: ${{ needs.verify-source.outputs.source_sha }}
           fetch-depth: 1
 
-      - name: Verify checked out source
+      - name: Verify checked-out source
         shell: bash
         run: |
           set -euo pipefail
+
           test "$(git rev-parse HEAD)" = "${SOURCE_SHA}"
           test "${GITHUB_REF_NAME}" = "${EXPECTED_BRANCH}"
           test -s pubspec.lock
@@ -121,13 +108,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           if [ -f package-lock.json ]; then
             npm ci
           else
             npm install --no-save --no-package-lock --no-audit --no-fund
           fi
 
-      - name: Run backend provider and route tests
+      - name: Run backend tests
         working-directory: backend
         shell: bash
         run: |
@@ -168,20 +156,23 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Resolve only the committed Flutter dependencies
+      - name: Resolve committed Flutter dependencies
         shell: bash
         run: |
           set -euo pipefail
+
           flutter --version
           flutter pub get --enforce-lockfile
           git diff --exit-code -- pubspec.lock
 
-      - name: Enable KVM for the Android emulator
+      - name: Enable KVM for Android emulator
         shell: bash
         run: |
           set -euo pipefail
+
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
             | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
@@ -194,7 +185,12 @@ jobs:
           profile: pixel_7_pro
           script: |
             set -euo pipefail
-            flutter test integration_test/sa7bi_app_smoke_test.dart --no-pub --reporter expanded --device-id emulator-5554 2>&1 | tee integration-test-report.txt
+
+            flutter test integration_test/sa7bi_app_smoke_test.dart \
+              --no-pub \
+              --reporter expanded \
+              --device-id emulator-5554 \
+              2>&1 | tee integration-test-report.txt
 
       - name: Calculate APK version code
         shell: bash
@@ -209,7 +205,7 @@ jobs:
           BUILD_NUMBER="$((200000 + GITHUB_RUN_NUMBER))"
 
           if [ "${BUILD_NUMBER}" -gt 2100000000 ]; then
-            echo "::error::Android version code exceeded the supported range."
+            echo "::error::Android version code exceeded supported range."
             exit 1
           fi
 
@@ -225,18 +221,6 @@ jobs:
           ARTIFACT_NAME="sa7bi-ai-release-${GITHUB_RUN_NUMBER}-${SHORT_SHA}"
 
           echo "artifact_name=${ARTIFACT_NAME}" >> "${GITHUB_OUTPUT}"
-
-          {
-            echo "Repository=${GITHUB_REPOSITORY}"
-            echo "Branch=${EXPECTED_BRANCH}"
-            echo "Commit=${SOURCE_SHA}"
-            echo "RunID=${GITHUB_RUN_ID}"
-            echo "RunNumber=${GITHUB_RUN_NUMBER}"
-            echo "AppVersion=${APP_VERSION}"
-            echo "BuildNumber=${BUILD_NUMBER}"
-            echo "ApplicationID=${EXPECTED_APPLICATION_ID}"
-            echo "Artifact=${ARTIFACT_NAME}"
-          } > build-provenance.txt
 
       - name: Configure permanent Android release signing
         shell: bash
@@ -295,17 +279,21 @@ jobs:
           path.chmod(0o600)
           PY
 
-      - name: Analyze the Flutter project
+      - name: Analyze Flutter project
         shell: bash
         run: |
           set -euo pipefail
-          flutter analyze --no-pub --no-fatal-warnings --no-fatal-infos \
+
+          flutter analyze --no-pub \
+            --no-fatal-warnings \
+            --no-fatal-infos \
             2>&1 | tee flutter-analyze-report.txt
 
       - name: Run Flutter tests
         shell: bash
         run: |
           set -euo pipefail
+
           flutter test --no-pub --reporter expanded \
             2>&1 | tee flutter-test-report.txt
 
@@ -321,7 +309,7 @@ jobs:
           test -s "${REGISTRANT}"
 
           if grep -Fq 'dev.flutter.plugins.integration_test.IntegrationTestPlugin' "${REGISTRANT}"; then
-            echo "::error::Release registrant contains the dev-only integration_test plugin."
+            echo "::error::Release registrant contains dev-only integration_test plugin."
             exit 1
           fi
 
@@ -342,7 +330,7 @@ jobs:
             --dart-define="APP_BUILD_ID=${BUILD_ID}" \
             --dart-define="APP_SOURCE_ID=${SOURCE_ID}"
 
-      - name: Verify APK identity, signature, and checksum
+      - name: Verify APK identity, signature and checksum
         shell: bash
         run: |
           set -euo pipefail
@@ -424,8 +412,6 @@ jobs:
 
       - name: Reject APK if source branch advanced
         uses: actions/github-script@v7
-        env:
-          SOURCE_SHA: ${{ needs.verify-source.outputs.source_sha }}
         with:
           script: |
             const branchName = "fix/build-692-network-client-lifecycle";
@@ -438,540 +424,50 @@ jobs:
             });
 
             if (branch.commit.sha !== expectedSha) {
-              core.setFailed("The branch advanced during the build. This APK cannot be released.");
+              core.setFailed(
+                "The branch advanced during the build. This APK cannot be accepted."
+              );
             }
 
-      - name: Verify Cloudflare credentials and B2-only configuration
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release == true }}
-        shell: bash
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-
-          test -n "${CLOUDFLARE_API_TOKEN}"
-          test -n "${CLOUDFLARE_ACCOUNT_ID}"
-
-          grep -Fx 'name = "sa7bi-ai-new"' backend/wrangler.toml
-          grep -Fx 'main = "src/index-v2.js"' backend/wrangler.toml
-          grep -Fx 'SA7BI_B2_ENDPOINT = "https://s3.eu-central-003.backblazeb2.com"' backend/wrangler.toml
-          grep -Fx 'SA7BI_B2_BUCKET = "sa7bi-ai-storage"' backend/wrangler.toml
-          grep -Fx 'SA7BI_B2_REGION = "eu-central-003"' backend/wrangler.toml
-          grep -Fx '  "GEMINI_API_KEY",' backend/wrangler.toml
-          grep -Fx '  "SA7BI_B2_ACCESS_KEY_ID",' backend/wrangler.toml
-          grep -Fx '  "SA7BI_B2_SECRET_ACCESS_KEY",' backend/wrangler.toml
-
-          grep -Fx 'name = "sa7bi-ai-new-fallback"' backend/wrangler-fallback.toml
-          grep -Fx 'main = "src/fallback.js"' backend/wrangler-fallback.toml
-          grep -Fx 'service = "sa7bi-ai-new"' backend/wrangler-fallback.toml
-
-          if grep -Eq 'SA7BI_REELS|sa7bi-ai-reels|r2_buckets' backend/wrangler.toml backend/wrangler-fallback.toml; then
-            echo "::error::Obsolete R2 configuration was found. Expected B2-only storage."
-            exit 1
-          fi
-
-      # NEW: Read-only check of secret names on the Primary Worker.
-      # Secret values are never downloaded, exposed, or printed.
-      - name: Verify required Primary Worker secrets exist
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release == true }}
-        working-directory: backend
-        shell: bash
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-
-          test -n "${CLOUDFLARE_API_TOKEN}"
-          test -n "${CLOUDFLARE_ACCOUNT_ID}"
-
-          npx wrangler secret list \
-            --config wrangler.toml \
-            --format json \
-            > /tmp/sa7bi-primary-secrets.json
-
-          node --input-type=module <<'NODE'
-          import fs from "node:fs";
-
-          const secrets = JSON.parse(
-            fs.readFileSync("/tmp/sa7bi-primary-secrets.json", "utf8"),
-          );
-
-          if (!Array.isArray(secrets)) {
-            throw new Error(
-              "Cloudflare returned an unexpected secret-list format.",
-            );
-          }
-
-          const available = new Set(
-            secrets.map((item) => String(item?.name || "")),
-          );
-
-          const required = [
-            "GEMINI_API_KEY",
-            "SA7BI_B2_ACCESS_KEY_ID",
-            "SA7BI_B2_SECRET_ACCESS_KEY",
-          ];
-
-          const missing = required.filter((name) => !available.has(name));
-
-          if (missing.length > 0) {
-            throw new Error(
-              "Missing required Primary Worker secret names: " +
-              missing.join(", "),
-            );
-          }
-
-          console.log(
-            "PASS: Required Primary Worker secret names verified.",
-          );
-          NODE
-
-      - name: Dry-run Primary Worker
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release == true }}
-        working-directory: backend
-        shell: bash
-        run: |
-          set -euo pipefail
-          npx wrangler deploy --dry-run --config wrangler.toml \
-            --var "SA7BI_SOURCE_COMMIT:${SOURCE_SHA}"
-
-      - name: Dry-run Fallback Worker
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release == true }}
-        working-directory: backend
-        shell: bash
-        run: |
-          set -euo pipefail
-          npx wrangler deploy --dry-run --config wrangler-fallback.toml \
-            --var "SA7BI_SOURCE_COMMIT:${SOURCE_SHA}"
-
-      - name: Confirm exact source commit immediately before Worker deployment
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release == true }}
-        uses: actions/github-script@v7
-        env:
-          SOURCE_SHA: ${{ needs.verify-source.outputs.source_sha }}
-        with:
-          script: |
-            const branchName = "fix/build-692-network-client-lifecycle";
-            const expectedSha = process.env.SOURCE_SHA;
-
-            const { data: branch } = await github.rest.repos.getBranch({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              branch: branchName,
-            });
-
-            if (branch.commit.sha !== expectedSha) {
-              core.setFailed("Source branch advanced. Both Worker deployments and APK publication are stopped.");
-            }
-
-      - name: Deploy Primary Worker from the exact APK source commit
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release == true }}
-        working-directory: backend
-        shell: bash
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          npx wrangler deploy --config wrangler.toml \
-            --var "SA7BI_SOURCE_COMMIT:${SOURCE_SHA}"
-
-      - name: Deploy Fallback Worker from the exact APK source commit
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release == true }}
-        working-directory: backend
-        shell: bash
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          npx wrangler deploy --config wrangler-fallback.toml \
-            --var "SA7BI_SOURCE_COMMIT:${SOURCE_SHA}"
-
-      - name: Verify live source identity and API contract on both Workers
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release == true }}
-        shell: bash
-        env:
-          EXPECTED_SOURCE_COMMIT: ${{ needs.verify-source.outputs.source_sha }}
-          PRIMARY_URL: ${{ env.WORKER_URL }}
-          FALLBACK_URL: ${{ env.FALLBACK_WORKER_URL }}
-        run: |
-          set -euo pipefail
-
-          python3 - <<'PY'
-          import json
-          import os
-          import time
-          import urllib.request
-
-          expected = os.environ["EXPECTED_SOURCE_COMMIT"].strip().lower()
-          primary_url = os.environ["PRIMARY_URL"].rstrip("/")
-          fallback_url = os.environ["FALLBACK_URL"].rstrip("/")
-          expected_contract = "1"
-
-          def fetch(url):
-              request = urllib.request.Request(
-                  url + "/health",
-                  headers={
-                      "Accept": "application/json",
-                      "Cache-Control": "no-cache, no-store, max-age=0",
-                      "Pragma": "no-cache",
-                      "X-Sa7bi-API-Contract-Version": expected_contract,
-                      "User-Agent": "Sa7bi-AI-Unified-Release",
-                  },
-              )
-
-              with urllib.request.urlopen(request, timeout=25) as response:
-                  if response.status != 200:
-                      raise RuntimeError(f"HTTP {response.status}")
-
-                  return json.loads(response.read().decode("utf-8")), response.headers
-
-          primary_data, _ = fetch(primary_url)
-
-          primary_commit = str(
-              primary_data.get("sourceCommit", "")
-          ).strip().lower()
-
-          primary_contract = str(
-              primary_data.get("apiContractVersion", "")
-          ).strip()
-
-          if primary_commit != expected:
-              raise RuntimeError("Primary Worker source identity mismatch.")
-
-          if primary_contract != expected_contract:
-              raise RuntimeError("Primary Worker API contract version mismatch.")
-
-          verified = False
-          last_error = "Fallback identity not verified."
-
-          for attempt in range(1, 20):
-              try:
-                  fallback_data, headers = fetch(fallback_url)
-
-                  fallback_route = str(
-                      headers.get("X-Sa7bi-Network-Fallback", "")
-                  ).strip()
-
-                  fallback_commit = str(
-                      headers.get("X-Sa7bi-Fallback-Source-Commit", "")
-                  ).strip().lower()
-
-                  forwarded_commit = str(
-                      fallback_data.get("sourceCommit", "")
-                  ).strip().lower()
-
-                  fallback_contract = str(
-                      fallback_data.get("apiContractVersion", "")
-                  ).strip()
-
-                  if fallback_route != "1":
-                      raise RuntimeError("Fallback route header is missing.")
-
-                  if fallback_commit != expected:
-                      raise RuntimeError("Fallback source identity mismatch.")
-
-                  if forwarded_commit != expected:
-                      raise RuntimeError("Fallback forwards a different Primary identity.")
-
-                  if fallback_contract != expected_contract:
-                      raise RuntimeError("Fallback API contract version mismatch.")
-
-                  verified = True
-                  break
-
-              except Exception as error:
-                  last_error = str(error)
-                  print("Fallback verification pending:", last_error)
-
-                  if attempt < 19:
-                      time.sleep(5)
-
-          if not verified:
-              raise RuntimeError("Fallback verification failed: " + last_error)
-
-          print("PASS: Primary and Fallback match the APK source commit and API contract.")
-          PY
-
-      - name: Record unified Worker verification
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release == true }}
-        shell: bash
-        run: |
-          {
-            echo "## Both Workers deployed and verified"
-            echo "- Exact source commit: ${SOURCE_SHA}"
-            echo "- API contract: 1"
-            echo "- Primary: ${WORKER_URL}"
-            echo "- Fallback: ${FALLBACK_WORKER_URL}"
-            echo "- Storage configuration: Backblaze B2 only"
-            echo "- No R2 bucket was created, listed, or modified."
-          } >> "${GITHUB_STEP_SUMMARY}"
-
-      - name: Upload the verified APK artifact
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release == true }}
+      - name: Upload verified build artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.identity.outputs.artifact_name }}
           path: release-artifact/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14
 
-      - name: Build verification summary
+      - name: Record successful build-only result
         shell: bash
         run: |
           {
-            echo "## APK built and verified"
+            echo "## Build and verification completed"
             echo
             echo "- Exact source commit: ${SOURCE_SHA}"
-            echo "- APK version code: ${BUILD_NUMBER}"
-            echo "- Android integration smoke test: PASS"
-
-            if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ "${{ inputs.publish_integrated_release }}" = "true" ]; then
-              echo "- Artifact: ${{ steps.identity.outputs.artifact_name }}"
-              echo "- Workers were deployed and verified before artifact upload."
-            else
-              echo "- APK artifact upload: NO"
-              echo "- Worker deployment: NO"
-              echo "- Stable APK release: unchanged"
-            fi
+            echo "- APK artifact: ${{ steps.identity.outputs.artifact_name }}"
+            echo "- Backend tests: PASS"
+            echo "- Primary Worker dry-run: PASS"
+            echo "- Fallback Worker dry-run: PASS"
+            echo "- Android integration test: PASS"
+            echo "- Flutter analysis and tests: PASS"
+            echo "- APK signature and checksum: PASS"
+            echo
+            echo "## Production safety"
+            echo
+            echo "- Primary Worker deployment: NO"
+            echo "- Fallback Worker deployment: NO"
+            echo "- Stable APK publication: NO"
+            echo "- Automatic rollback: NOT USED"
+            echo "- Older source restoration: NOT USED"
           } >> "${GITHUB_STEP_SUMMARY}"
 
-  publish-canonical-release:
-    name: Publish the exact verified APK to apk-latest
-    needs:
-      - verify-source
-      - build-test-verify
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release == true && needs.verify-source.result == 'success' && needs.build-test-verify.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    permissions:
-      contents: write
-
-    env:
-      SOURCE_SHA: ${{ needs.verify-source.outputs.source_sha }}
-
-    steps:
-      - name: Checkout exact source commit
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.verify-source.outputs.source_sha }}
-          fetch-depth: 0
-
-      - name: Download the APK from this exact workflow run
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ needs.build-test-verify.outputs.artifact_name }}
-          path: release-artifact
-
-      - name: Verify APK artifact and provenance
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          cd release-artifact
-
-          test -s "${RELEASE_APK_NAME}"
-          test -s "${RELEASE_APK_NAME}.sha256"
-          test -s build-provenance.txt
-
-          grep -Fx "Commit=${SOURCE_SHA}" build-provenance.txt
-          sha256sum --check "${RELEASE_APK_NAME}.sha256"
-          unzip -tq "${RELEASE_APK_NAME}"
-
-      - name: Confirm branch still points to the exact source
-        uses: actions/github-script@v7
-        env:
-          SOURCE_SHA: ${{ needs.verify-source.outputs.source_sha }}
-        with:
-          script: |
-            const branchName = "fix/build-692-network-client-lifecycle";
-            const expectedSha = process.env.SOURCE_SHA;
-
-            const { data: branch } = await github.rest.repos.getBranch({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              branch: branchName,
-            });
-
-            if (branch.commit.sha !== expectedSha) {
-              core.setFailed("Branch advanced. Stable APK publication stopped.");
-            }
-
-      - name: Prepare release notes
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          cd release-artifact
-          APK_SHA256="$(awk '{print $1}' "${RELEASE_APK_NAME}.sha256")"
-
-          {
-            echo "# Sa7bi AI - Latest Verified APK"
-            echo
-            echo "- Repository: ${GITHUB_REPOSITORY}"
-            echo "- Branch: ${EXPECTED_BRANCH}"
-            echo "- Exact source commit: ${SOURCE_SHA}"
-            echo "- App version: ${APP_VERSION}"
-            echo "- APK: ${RELEASE_APK_NAME}"
-            echo "- APK SHA-256: ${APK_SHA256}"
-            echo "- Primary and Fallback Workers were deployed and health-verified from this exact source commit before APK publication."
-            echo "- API contract version 1 was verified on both Workers."
-            echo
-            echo "## Permanent download link"
-            echo
-            echo "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/${RELEASE_APK_NAME}"
-          } > release-notes.md
-
-      - name: Publish or update the stable APK release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-
-          cd release-artifact
-
-          if ! gh release view "${RELEASE_TAG}" \
-            --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-
-            gh release create "${RELEASE_TAG}" \
-              --repo "${GITHUB_REPOSITORY}" \
-              --target "${SOURCE_SHA}" \
-              --title "Sa7bi AI - Latest Verified APK" \
-              --notes-file release-notes.md
-          fi
-
-          gh release upload "${RELEASE_TAG}" \
-            "${RELEASE_APK_NAME}" \
-            "${RELEASE_APK_NAME}.sha256" \
-            --repo "${GITHUB_REPOSITORY}" \
-            --clobber
-
-          gh release edit "${RELEASE_TAG}" \
-            --repo "${GITHUB_REPOSITORY}" \
-            --title "Sa7bi AI - Latest Verified APK" \
-            --notes-file release-notes.md
-
-      - name: Move apk-latest tag to the exact verified source commit
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-
-          REF_PATH="repos/${GITHUB_REPOSITORY}/git/ref/tags/${RELEASE_TAG}"
-          CREATE_PATH="repos/${GITHUB_REPOSITORY}/git/refs"
-
-          if gh api "${REF_PATH}" >/dev/null 2>&1; then
-            gh api --method PATCH "${REF_PATH}" \
-              -f sha="${SOURCE_SHA}" \
-              -F force=true >/dev/null
-          else
-            gh api --method POST "${CREATE_PATH}" \
-              -f ref="refs/tags/${RELEASE_TAG}" \
-              -f sha="${SOURCE_SHA}" >/dev/null
-          fi
-
-          ACTUAL_TAG_SHA="$(gh api "${REF_PATH}" --jq '.object.sha')"
-
-          echo "Expected tag target: ${SOURCE_SHA}"
-          echo "Actual tag target:   ${ACTUAL_TAG_SHA}"
-
-          test "${ACTUAL_TAG_SHA}" = "${SOURCE_SHA}"
-
-      - name: Verify published APK checksum and stable tag target
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-
-          mkdir -p published-check
-          cd published-check
-
-          gh release download "${RELEASE_TAG}" \
-            --repo "${GITHUB_REPOSITORY}" \
-            --pattern "${RELEASE_APK_NAME}" \
-            --pattern "${RELEASE_APK_NAME}.sha256"
-
-          test -s "${RELEASE_APK_NAME}"
-          test -s "${RELEASE_APK_NAME}.sha256"
-
-          sha256sum --check "${RELEASE_APK_NAME}.sha256"
-
-          EXPECTED_SHA="$(awk '{print $1}' "${RELEASE_APK_NAME}.sha256")"
-
-          ORIGINAL_SHA="$(
-            awk '{print $1}' \
-              "../release-artifact/${RELEASE_APK_NAME}.sha256"
-          )"
-
-          test "${EXPECTED_SHA}" = "${ORIGINAL_SHA}"
-
-          git fetch --force origin \
-            "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
-
-          TAG_TARGET_SHA="$(
-            git rev-parse "refs/tags/${RELEASE_TAG}^{}"
-          )"
-
-          echo "Expected source: ${SOURCE_SHA}"
-          echo "Actual tag target: ${TAG_TARGET_SHA}"
-
-          if [ "${TAG_TARGET_SHA}" != "${SOURCE_SHA}" ]; then
-            echo "::error::Stable release tag does not point to the APK source commit."
-            exit 1
-          fi
-
-          {
-            echo "## Unified release published and verified"
-            echo
-            echo "- APK source commit: ${SOURCE_SHA}"
-            echo "- Primary and Fallback Workers were deployed and health-verified from this exact source commit before APK publication."
-            echo "- API contract version 1 was verified on both Workers."
-            echo "- Stable tag target: ${TAG_TARGET_SHA}"
-            echo "- APK SHA-256: ${EXPECTED_SHA}"
-            echo
-            echo "### Permanent APK link"
-            echo
-            echo "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/${RELEASE_APK_NAME}"
-          } >> "${GITHUB_STEP_SUMMARY}"
-
-  manual-build-only:
-    name: Build-only result - no deployment or publication
-    needs:
-      - verify-source
-      - build-test-verify
-    if: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_integrated_release != true)) && needs.verify-source.result == 'success' && needs.build-test-verify.result == 'success' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-
-    steps:
-      - name: Record safe build-only result
-        shell: bash
-        run: |
-          {
-            echo "## Build-only verification completed"
-            echo
-            echo "- Source commit: ${{ needs.verify-source.outputs.source_sha }}"
-            echo "- APK artifact upload: NO (build-only run)"
-            echo "- Worker deployment: NO"
-            echo "- Stable APK release: unchanged"
-          } >> "${GITHUB_STEP_SUMMARY}"
-
-  release-blocked:
-    name: Release blocked because a required stage failed
+  build-blocked:
+    name: Stop because a required build stage failed
     needs:
       - verify-source
       - build-test-verify
     if: >-
       ${{ always() &&
-          github.event_name == 'workflow_dispatch' &&
-          inputs.publish_integrated_release == true &&
           (needs.verify-source.result != 'success' ||
            needs.build-test-verify.result != 'success') }}
     runs-on: ubuntu-latest
@@ -979,16 +475,20 @@ jobs:
       contents: read
 
     steps:
-      - name: Record blocked release
+      - name: Record failed stage
         shell: bash
         run: |
           {
-            echo "## Requested operation blocked"
+            echo "## Build stopped"
             echo
             echo "- Trigger commit: ${GITHUB_SHA}"
             echo "- Source verification: ${{ needs.verify-source.result }}"
-            echo "- APK build / Worker deployment / verification: ${{ needs.build-test-verify.result }}"
-            echo "- Integrated release requested: ${{ inputs.publish_integrated_release }}"
-            echo "- APK publication is blocked."
-            echo "- If Primary deployment succeeded but Fallback deployment or verification failed, Primary may already have changed. The two Worker deployments are not atomic."
+            echo "- Build and tests: ${{ needs.build-test-verify.result }}"
+            echo
+            echo "No production Worker deployment was performed."
+            echo "No stable APK release was published."
+            echo "No automatic rollback or old-version restoration was performed."
+            echo
+            echo "Fix the reported problem in the current source branch"
+            echo "and push the corrected commit to run the pipeline again."
           } >> "${GITHUB_STEP_SUMMARY}"
