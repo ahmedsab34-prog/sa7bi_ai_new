@@ -186,13 +186,7 @@ jobs:
           profile: pixel_7_pro
           script: |
             set -euo pipefail
-
-            flutter drive \
-              --driver=test_driver/integration_test.dart \
-              --target=integration_test/sa7bi_app_smoke_test.dart \
-              --no-pub \
-              -d emulator-5554 \
-              2>&1 | tee integration-test-report.txt
+            flutter drive --driver=test_driver/integration_test.dart --target=integration_test/sa7bi_app_smoke_test.dart --no-pub -d emulator-5554 2>&1 | tee integration-test-report.txt
 
       - name: Calculate APK version code
         shell: bash
