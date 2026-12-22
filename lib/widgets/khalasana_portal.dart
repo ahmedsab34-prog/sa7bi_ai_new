@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'sa7bi_hero_identity.dart';
 
 /// بوابة خلّصانة العائمة.
-/// تعرض صورة HERO المرجعية بدل مجسم GLB القديم.
+/// تستخدم نفس شخصية Sa7bi HERO الرسمية دون إطار أو خلفية تحجبها.
 class KhalasanaPortal extends StatefulWidget {
   const KhalasanaPortal({
     super.key,
@@ -19,8 +19,8 @@ class KhalasanaPortal extends StatefulWidget {
 }
 
 class _KhalasanaPortalState extends State<KhalasanaPortal> {
-  static const double _width = 76;
-  static const double _height = 92;
+  static const double _width = 66;
+  static const double _height = 80;
 
   Offset _dragOffset = Offset.zero;
 
@@ -63,96 +63,11 @@ class _KhalasanaPortalState extends State<KhalasanaPortal> {
           child: SizedBox(
             width: _width,
             height: _height,
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(21),
-                gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Color(0xFF31516D),
-                    Color(0xFF101F35),
-                    Color(0xFF07101F),
-                    Color(0xFF162D49),
-                  ],
-                  stops: [0.0, 0.28, 0.72, 1.0],
-                ),
-                border: Border.all(
-                  color: const Color(0xCC8CE5FF),
-                  width: 1.35,
-                ),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x66000000),
-                    blurRadius: 16,
-                    offset: Offset(0, 6),
-                  ),
-                  BoxShadow(
-                    color: Color(0x5572D7FF),
-                    blurRadius: 15,
-                    spreadRadius: 1,
-                  ),
-                ],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(20),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    const Sa7biHeroIdentity(
-                      compact: true,
-                      mood: Sa7biHeroMood.neutral,
-                      animate: true,
-                      fit: BoxFit.contain,
-                    ),
-
-                    Positioned(
-                      left: 9,
-                      right: 9,
-                      bottom: 4,
-                      child: IgnorePointer(
-                        child: Container(
-                          height: 3,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFFD76A),
-                            borderRadius: BorderRadius.circular(4),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0xCCFFD76A),
-                                blurRadius: 8,
-                                spreadRadius: 0.5,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    Positioned(
-                      top: 10,
-                      right: 4,
-                      bottom: 12,
-                      child: IgnorePointer(
-                        child: Container(
-                          width: 1.2,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(3),
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Colors.white.withValues(alpha: 0.6),
-                                Colors.white.withValues(alpha: 0.04),
-                                Colors.transparent,
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            child: const Sa7biHeroIdentity(
+              compact: true,
+              mood: Sa7biHeroMood.neutral,
+              animate: true,
+              fit: BoxFit.contain,
             ),
           ),
         ),
