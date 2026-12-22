@@ -1,3 +1,4 @@
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -89,6 +90,55 @@ class AiRequestService {
 
   static String _newRequestId() =>
       _generateId(prefix: 'sa7bi_request');
+
+  /// يحدد نوع الصورة من ترويسة الملف بدل افتراض أن كل الصور JPEG.
+  static String? _imageMimeType(Uint8List bytes) {
+    if (bytes.length >= 3 &&
+        bytes[0] == 0xFF &&
+        bytes[1] == 0xD8 &&
+        bytes[2] == 0xFF) {
+      return 'image/jpeg';
+    }
+
+    if (bytes.length >= 8 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47 &&
+        bytes[4] == 0x0D &&
+        bytes[5] == 0x0A &&
+        bytes[6] == 0x1A &&
+        bytes[7] == 0x0A) {
+      return 'image/png';
+    }
+
+    if (bytes.length >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return 'image/webp';
+    }
+
+    return null;
+  }
+
+  /// يبني Data URL بنوع الصورة الحقيقي.
+  static String _imageDataUrl(Uint8List bytes) {
+    final mimeType = _imageMimeType(bytes);
+
+    if (mimeType == null) {
+      throw const AiRequestException(
+        'صيغة الصورة غير مدعومة. استخدم صورة JPG أو PNG أو WebP.',
+      );
+    }
+
+    return 'data:$mimeType;base64,${base64Encode(bytes)}';
+  }
 
   /// إنشاء Request ID جديد لعملية واحدة.
   ///
@@ -521,9 +571,7 @@ class AiRequestService {
 
     final imageDataUrls = <String>[];
     for (final image in selected) {
-      imageDataUrls.add(
-        'data:image/jpeg;base64,${base64Encode(image)}',
-      );
+      imageDataUrls.add(_imageDataUrl(image));
     }
 
     var finalPrompt = prompt.trim();
@@ -607,9 +655,7 @@ class AiRequestService {
         );
       }
 
-      imageDataUrls.add(
-        'data:image/jpeg;base64,${base64Encode(image)}',
-      );
+      imageDataUrls.add(_imageDataUrl(image));
     }
 
     if (imageDataUrls.isNotEmpty) {
