@@ -1,3 +1,4 @@
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -71,21 +72,12 @@ class _SocialPublicChatScreenState extends State<SocialPublicChatScreen> {
 
       if (!mounted) return;
 
-      final merged = <String, SocialPublicMessage>{};
-
-      for (final message in _messages) {
-        if (message.id.isNotEmpty) {
-          merged[message.id] = message;
-        }
-      }
-
-      for (final message in incoming) {
-        if (message.id.isNotEmpty) {
-          merged[message.id] = message;
-        }
-      }
-
-      final updated = merged.values.toList()
+      // الخادم هو المصدر النهائي للحالة الحالية للرسائل.
+      // لا ندمج القائمة القديمة حتى تختفي الرسائل التي حُذفت
+      // أو أُزيلت بالإشراف، ولا تتجاوز القائمة آخر 50 رسالة.
+      final updated = incoming
+          .where((message) => message.id.isNotEmpty)
+          .toList()
         ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
 
       setState(() {
