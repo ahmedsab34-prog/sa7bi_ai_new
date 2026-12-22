@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 
 enum Sa7biHeroMood {
@@ -70,19 +71,15 @@ class _Sa7biHeroIdentityState extends State<Sa7biHeroIdentity>
     switch (widget.mood) {
       case Sa7biHeroMood.power:
         return const Color(0xFFFFC857);
-
       case Sa7biHeroMood.welcome:
       case Sa7biHeroMood.wink:
       case Sa7biHeroMood.smile:
         return const Color(0xFF62D9FF);
-
       case Sa7biHeroMood.waiting:
       case Sa7biHeroMood.thinking:
         return const Color(0xFF9B8CFF);
-
       case Sa7biHeroMood.surprise:
         return const Color(0xFFFF8B55);
-
       case Sa7biHeroMood.neutral:
       case Sa7biHeroMood.calm:
         return const Color(0xFF55CFFF);
@@ -125,37 +122,39 @@ class _Sa7biHeroIdentityState extends State<Sa7biHeroIdentity>
 
         final lift = widget.animate
             ? (_controller.value - 0.5) *
-                (widget.compact ? 2.0 : 4.0)
+                (widget.compact ? 1.0 : 4.0)
             : 0.0;
+
+        final decoration = widget.compact
+            ? const BoxDecoration()
+            : BoxDecoration(
+                color: const Color(0xFF071426),
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(
+                  color: glow.withValues(alpha: 0.72 * pulse),
+                  width: 1.5,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: glow.withValues(alpha: 0.22 * pulse),
+                    blurRadius: 24,
+                    spreadRadius: 2,
+                  ),
+                  const BoxShadow(
+                    color: Color(0x99000000),
+                    blurRadius: 14,
+                    offset: Offset(0, 5),
+                  ),
+                ],
+              );
 
         return Transform.translate(
           offset: Offset(0, -lift),
           child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: const Color(0xFF071426),
-              borderRadius: BorderRadius.circular(
-                widget.compact ? 17 : 22,
-              ),
-              border: Border.all(
-                color: glow.withValues(alpha: 0.72 * pulse),
-                width: widget.compact ? 1.1 : 1.5,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: glow.withValues(alpha: 0.22 * pulse),
-                  blurRadius: widget.compact ? 13 : 24,
-                  spreadRadius: widget.compact ? 1 : 2,
-                ),
-                const BoxShadow(
-                  color: Color(0x99000000),
-                  blurRadius: 14,
-                  offset: Offset(0, 5),
-                ),
-              ],
-            ),
+            decoration: decoration,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(
-                widget.compact ? 16 : 21,
+                widget.compact ? 0 : 21,
               ),
               child: Stack(
                 fit: StackFit.expand,
@@ -175,24 +174,23 @@ class _Sa7biHeroIdentityState extends State<Sa7biHeroIdentity>
                       );
                     },
                   ),
-
-                  IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.white.withValues(alpha: 0.06),
-                            Colors.transparent,
-                            glow.withValues(alpha: 0.08 * pulse),
-                          ],
+                  if (!widget.compact)
+                    IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.white.withValues(alpha: 0.06),
+                              Colors.transparent,
+                              glow.withValues(alpha: 0.08 * pulse),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-
-                  if (widget.animate)
+                  if (widget.animate && !widget.compact)
                     Positioned(
                       left: 0,
                       right: 0,
@@ -218,7 +216,6 @@ class _Sa7biHeroIdentityState extends State<Sa7biHeroIdentity>
                         ),
                       ),
                     ),
-
                   if (widget.showMoodLabel)
                     Positioned(
                       left: 7,
