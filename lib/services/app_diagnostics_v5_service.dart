@@ -32,6 +32,8 @@ class AppDiagnosticsV5Service {
   String? _quranStreamUrl;
   String? _hadithBookId;
   String? _tafsirBookId;
+  String? _tafsirTextBookKey;
+
   List<String> _radioStreamUrls = const [];
 
   Future<AppDiagnosticsV5Report> runFullDiagnostics({
@@ -61,8 +63,13 @@ class AppDiagnosticsV5Service {
     await _append(results, onResult, _checkHadithBooks);
     await _append(results, onResult, _checkHadithSample);
 
+    // Existing MP3Quran tafsir checks.
     await _append(results, onResult, _checkTafsirBooks);
     await _append(results, onResult, _checkTafsirSample);
+
+    // QuranEnc: Arabic written tafsir checks.
+    await _append(results, onResult, _checkTafsirTextBooks);
+    await _append(results, onResult, _checkTafsirTextSample);
 
     await _append(results, onResult, _checkRadioStations);
     await _append(results, onResult, _checkRadioStream);
@@ -651,6 +658,101 @@ class AppDiagnosticsV5Service {
       passedDetails: (body) =>
           'tafsir=$tafsirId; sura=114; '
           'items=${_asList(body['items']).length}.',
+    );
+  }
+
+  // QuranEnc: load available written tafsir books.
+  Future<DiagnosticResult> _checkTafsirTextBooks() {
+    return _jsonCheck(
+      name: 'Arabic Tafsir text books - QuranEnc',
+      category: 'TAFSIR_TEXT',
+      path: '/v1/tafsir-text/books',
+      validate: (body) {
+        final books = _asList(body['items']);
+
+        final validBooks = books
+            .map(_asMap)
+            .whereType<Map<String, dynamic>>()
+            .where((book) =>
+                _string(book['key']).isNotEmpty &&
+                _string(book['name']).isNotEmpty)
+            .toList();
+
+        if (validBooks.isEmpty) {
+          return 'QuranEnc لم يرجع كتب تفسير تحتوي على key وname.';
+        }
+
+        _tafsirTextBookKey = _string(validBooks.first['key']);
+        return null;
+      },
+      passedDetails: (body) =>
+          'provider=QuranEnc; '
+          'books=${_asList(body['items']).length}; '
+          'selectedKey=$_tafsirTextBookKey.',
+    );
+  }
+
+  // QuranEnc: verify that actual Arabic tafsir text is returned.
+  Future<DiagnosticResult> _checkTafsirTextSample() async {
+    final key = _tafsirTextBookKey;
+
+    if (key == null || key.isEmpty) {
+      return _notTestedDependency(
+        name: 'Arabic Tafsir text sample - QuranEnc',
+        category: 'TAFSIR_TEXT',
+        details:
+            'لم تنجح قراءة قائمة كتب QuranEnc؛ لم يتم طلب عينة نصية.',
+      );
+    }
+
+    final path = Uri(
+      path: '/v1/tafsir-text',
+      queryParameters: {
+        'key': key,
+        'sura': '1',
+      },
+    ).toString();
+
+    return _jsonCheck(
+      name: 'Arabic Tafsir text content - QuranEnc',
+      category: 'TAFSIR_TEXT',
+      path: path,
+      validate: (body) {
+        if (_string(body['key']) != key) {
+          return 'مفتاح كتاب التفسير في الرد لا يطابق الكتاب المطلوب.';
+        }
+
+        if (_string(body['source']) != 'QuranEnc') {
+          return 'مصدر نص التفسير غير مطابق لـ QuranEnc.';
+        }
+
+        final items = _asList(body['items']);
+
+        if (items.isEmpty) {
+          return 'QuranEnc لم يرجع نص تفسير للسورة الأولى.';
+        }
+
+        final validText = items.any((raw) {
+          final item = _asMap(raw);
+          if (item == null) return false;
+
+          final text = _string(item['text']);
+          final sura = int.tryParse(_string(item['sura'])) ?? 0;
+
+          return text.isNotEmpty && sura == 1;
+        });
+
+        if (!validText) {
+          return 'لم يتم العثور على نص تفسير فعلي للسورة الأولى.';
+        }
+
+        return null;
+      },
+      passedDetails: (body) =>
+          'provider=QuranEnc; '
+          'key=$key; sura=1; '
+          'items=${_asList(body['items']).length}; '
+          'textPresent=true.',
     );
   }
 
