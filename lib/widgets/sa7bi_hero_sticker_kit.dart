@@ -242,7 +242,7 @@ class _TraditionalStickersTab extends StatelessWidget {
   }
 }
 
-/// عرض رسائل HERO والملصقات التقليدية.
+/// عرض رسائل HERO والملصقات التقليدية، مع دعم النص العادي.
 class Sa7biHeroChatStickerMessageView
     extends StatelessWidget {
   const Sa7biHeroChatStickerMessageView({
@@ -269,11 +269,17 @@ class Sa7biHeroChatStickerMessageView
       );
     }
 
-    return const Text(
-      'تعذر عرض هذا الملصق.',
-      style: TextStyle(
-        color: Colors.white70,
-        fontSize: 12,
+    // الرسائل النصية العادية تظهر كنص بدل رسالة خطأ الملصق.
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Text(
+        messageText,
+        textAlign: TextAlign.start,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 13,
+          height: 1.45,
+        ),
       ),
     );
   }
