@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'services/social_messaging_service.dart';
+import 'social_connections_screen.dart';
 import 'widgets/sa7bi_hero_sticker_kit.dart';
 import 'widgets/sa7bi_subpage_app_bar.dart';
 
@@ -469,6 +470,17 @@ class _SocialPublicChatScreenState extends State<SocialPublicChatScreen> {
           title: 'الشات العام',
           subtitle: 'غرفة واحدة تجمع أصحاب صاحبي',
           actions: [
+            IconButton(
+              tooltip: 'المحادثات الخاصة',
+              onPressed: () {
+                Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const SocialConnectionsScreen(),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.forum_rounded),
+            ),
             IconButton(
               tooltip: 'تحديث الرسائل',
               onPressed: () => _loadMessages(),
