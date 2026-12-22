@@ -6,7 +6,7 @@ import 'package:sa7bi_ai/chat_tab_screen.dart';
 
 void main() {
   testWidgets(
-    'Chat tab opens Connect hub with public, private and games entries',
+    'Chat tab opens the public chat directly',
     (tester) async {
       tester.view.physicalSize = const Size(1080, 3200);
       tester.view.devicePixelRatio = 1.0;
@@ -20,14 +20,40 @@ void main() {
         ),
       );
 
-      await tester.pumpAndSettle();
+      // لا نستخدم pumpAndSettle لأن شاشة الشات
+      // تحتوي على مؤشر تحميل وتحديث دوري.
+      await tester.pump();
+      await tester.pump(
+        const Duration(milliseconds: 100),
+      );
 
-      expect(find.text('صاحبي Connect'), findsOneWidget);
-      expect(find.text('الغرفة العامة'), findsOneWidget);
-      expect(find.text('محادثاتي الخاصة'), findsOneWidget);
-      expect(find.text('المجموعات'), findsOneWidget);
-      expect(find.text('مركز الألعاب'), findsOneWidget);
-      expect(find.text('صاحبي HERO'), findsOneWidget);
+      expect(find.text('الشات العام'), findsOneWidget);
+      expect(
+        find.text('غرفة واحدة تجمع أصحاب صاحبي'),
+        findsOneWidget,
+      );
+
+      expect(
+        find.byTooltip('المحادثات الخاصة'),
+        findsOneWidget,
+      );
+
+      expect(
+        find.byTooltip('تحديث الرسائل'),
+        findsOneWidget,
+      );
+
+      expect(
+        find.text('اكتب رسالة لكل أصحاب صاحبي...'),
+        findsOneWidget,
+      );
+
+      expect(
+        find.byKey(
+          const ValueKey<String>('public-chat-hero-stickers'),
+        ),
+        findsOneWidget,
+      );
 
       expect(tester.takeException(), isNull);
     },
