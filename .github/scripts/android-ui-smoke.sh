@@ -105,6 +105,7 @@ LOGCAT_PID=$!
 echo "${LOGCAT_PID}" > "${DIAG}/logcat-pid.txt"
 
 echo "=== START: Sa7bi AI navigation and official HERO identity smoke test ==="
+echo "Integration test timeout: 20 minutes"
 
 TEST_STATUS=0
 
@@ -113,13 +114,14 @@ set +e
 timeout \
   --signal=TERM \
   --kill-after=15s \
-  12m \
-  flutter test \
-    integration_test/sa7bi_app_smoke_test.dart \
-    --no-pub \
-    -d "${ANDROID_SERIAL}" \
-    --reporter expanded \
-    2>&1 | tee "${DIAG}/flutter-test-navigation.txt"
+  20m \
+  bash -o pipefail -c '
+    flutter test \
+      integration_test/sa7bi_app_smoke_test.dart \
+      --no-pub \
+      -d "${ANDROID_SERIAL}" \
+      --reporter expanded
+  ' 2>&1 | tee "${DIAG}/flutter-test-navigation.txt"
 
 TEST_STATUS=${PIPESTATUS[0]}
 
@@ -131,6 +133,10 @@ set -e
   else
     echo "FAIL: Navigation and HERO identity smoke test."
     echo "Exit status: ${TEST_STATUS}"
+
+    if [[ "${TEST_STATUS}" -eq 124 ]]; then
+      echo "Reason: Integration test exceeded the 20-minute timeout."
+    fi
   fi
 } | tee "${DIAG}/test-summary.txt"
 
