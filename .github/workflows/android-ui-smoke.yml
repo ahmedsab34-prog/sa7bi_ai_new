@@ -1,3 +1,4 @@
+
 name: Sa7bi AI - Android UI Smoke Test
 
 on:
@@ -111,7 +112,7 @@ jobs:
           script: |
             set -euo pipefail
             chmod +x .github/scripts/android-ui-smoke.sh
-            .github/scripts/android-ui-smoke.sh
+            bash .github/scripts/android-ui-smoke.sh
 
       - name: Upload Android UI smoke diagnostics
         if: always()
