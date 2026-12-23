@@ -151,7 +151,7 @@ class _KhalasanaPortalScreenState
       case ServiceKeys.kitchen:
         return 'مطبخ';
       case ServiceKeys.merchant:
-        return 'تجارة';
+        return 'عروض';
       case ServiceKeys.pharmacy:
         return 'صيدلية';
       case ServiceKeys.tradesperson:
