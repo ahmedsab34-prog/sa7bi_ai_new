@@ -1,13 +1,10 @@
+
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'ai_service.dart';
-import 'audio_center_screen.dart';
-import 'interactive_experiences_screen.dart';
-import 'khalasana_portal_screen.dart';
-import 'social_connect_hub_screen.dart';
 import 'app_diagnostics_screen.dart';
 import 'monetization_config.dart';
 import 'owner_profile_screen.dart';
@@ -465,39 +462,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  // اختصارات الصفحة الشخصية.
-  void _openConnect() {
-    Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => const SocialConnectHubScreen(),
-      ),
-    );
-  }
-
-  void _openGames() {
-    Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => const InteractiveExperiencesScreen(),
-      ),
-    );
-  }
-
-  void _openAudioCenter() {
-    Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => const AudioCenterScreen(),
-      ),
-    );
-  }
-
-  void _openKhalasana() {
-    Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => const KhalasanaPortalScreen(),
-      ),
-    );
-  }
-
+  // الإجراءات الأساسية فقط؛ التنقل إلى Connect والألعاب وخلصانة
+  // يتم من تبويبات التطبيق لتجنب تكرار الأزرار داخل الملف الشخصي.
   List<_ProfileAction> _buildActions() {
     return [
       _ProfileAction(
@@ -531,30 +497,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         title: 'مشاركة التطبيق',
         subtitle: 'أرسل رابط صاحبي AI',
         onTap: _shareApp,
-      ),
-      _ProfileAction(
-        icon: Icons.forum_rounded,
-        title: 'صاحبي Connect',
-        subtitle: 'الشات الخاص والعام والمجموعات',
-        onTap: _openConnect,
-      ),
-      _ProfileAction(
-        icon: Icons.sports_esports_rounded,
-        title: 'الألعاب',
-        subtitle: 'ألعاب فردية وجماعية',
-        onTap: _openGames,
-      ),
-      _ProfileAction(
-        icon: Icons.headphones_rounded,
-        title: 'مركز الصوت',
-        subtitle: 'القرآن والحديث والراديو',
-        onTap: _openAudioCenter,
-      ),
-      _ProfileAction(
-        icon: Icons.auto_awesome_rounded,
-        title: 'خلصانة AI',
-        subtitle: 'المساعد الذكي وأدواته',
-        onTap: _openKhalasana,
       ),
     ];
   }
