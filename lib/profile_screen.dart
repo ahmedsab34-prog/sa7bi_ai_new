@@ -12,7 +12,6 @@ import 'app_diagnostics_screen.dart';
 import 'monetization_config.dart';
 import 'owner_profile_screen.dart';
 import 'reminder_settings_screen.dart';
-import 'service_config.dart';
 import 'services/profile_service.dart';
 import 'services/reminder_service.dart';
 import 'settings_screen.dart';
