@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 
 import 'config/service_keys.dart';
@@ -25,7 +26,6 @@ class Sa7biService {
 }
 
 /// سجل خدمات التطبيق الثلاثة عشر.
-/// ليس كل ما في هذا السجل يظهر كتخصص مستقل داخل خلصانة.
 ///
 /// التواصل والفضفضة لهما شاشات منفصلة داخل تبويب الشات.
 const List<Sa7biService> sa7biServices = [
@@ -48,7 +48,7 @@ const List<Sa7biService> sa7biServices = [
   ),
   Sa7biService(
     serviceKey: ServiceKeys.merchant,
-    title: 'التجارة',
+    title: 'أفضل العروض',
     description: 'المنتجات والمتاجر والأسعار والتسويق',
     icon: Icons.storefront,
     color: Color(0xFF00C853),
@@ -226,23 +226,7 @@ const List<Sa7biService> sa7biServices = [
   ),
 ];
 
-/// التخصصات الثمانية المتفق عليها داخل خلصانة فقط.
-/// بقية الخدمات تظل في سجل التطبيق، لكنها ليست أدوات مستقلة في خلصانة.
-const Set<String> _khalasanaServiceKeys = <String>{
-  ServiceKeys.kitchen,
-  ServiceKeys.merchant,
-  ServiceKeys.pharmacy,
-  ServiceKeys.tradesperson,
-  ServiceKeys.worship,
-  ServiceKeys.shopping,
-  ServiceKeys.hobbiesSports,
-  ServiceKeys.podcasts,
-};
-
+/// جميع التخصصات الثلاثة عشر متاحة داخل خلصانة.
 List<Sa7biService> get khalasanaVisibleServices {
-  return List<Sa7biService>.unmodifiable(
-    sa7biServices.where(
-      (service) => _khalasanaServiceKeys.contains(service.serviceKey),
-    ),
-  );
+  return List<Sa7biService>.unmodifiable(sa7biServices);
 }
