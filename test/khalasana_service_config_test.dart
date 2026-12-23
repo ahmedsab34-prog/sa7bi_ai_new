@@ -15,13 +15,12 @@ void main() {
 
       expect(keys, isNot(contains(ServiceKeys.social)));
       expect(keys, isNot(contains(ServiceKeys.venting)));
-
       expect(keys, isNot(contains(ServiceKeys.khalasana)));
       expect(keys, isNot(contains(ServiceKeys.general)));
     });
 
-    test('Khalasana displays exactly the eight agreed specialties', () {
-      expect(khalasanaVisibleServices, hasLength(8));
+    test('Khalasana displays exactly the thirteen agreed specialties', () {
+      expect(khalasanaVisibleServices, hasLength(13));
 
       expect(
         khalasanaVisibleServices
@@ -35,7 +34,12 @@ void main() {
           ServiceKeys.worship,
           ServiceKeys.shopping,
           ServiceKeys.hobbiesSports,
+          ServiceKeys.sportsNews,
+          ServiceKeys.entertainment,
+          ServiceKeys.technology,
           ServiceKeys.podcasts,
+          ServiceKeys.education,
+          ServiceKeys.career,
         ],
       );
     });
