@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 
 import 'sa7bi_hero_identity.dart';
@@ -19,8 +18,9 @@ class KhalasanaPortal extends StatefulWidget {
 }
 
 class _KhalasanaPortalState extends State<KhalasanaPortal> {
-  static const double _width = 66;
-  static const double _height = 80;
+  // تصغير المساحة مع الحفاظ على تناسب الشخصية.
+  static const double _width = 56;
+  static const double _height = 68;
 
   Offset _dragOffset = Offset.zero;
 
