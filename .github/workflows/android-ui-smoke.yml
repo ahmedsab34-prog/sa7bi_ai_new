@@ -1,21 +1,20 @@
-
 name: Sa7bi AI - Android UI Smoke Test
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - fix/build-692-network-client-lifecycle
     paths:
-      - "lib/**"
-      - "test/**"
-      - "integration_test/**"
-      - "android/**"
-      - "assets/**"
-      - "pubspec.yaml"
-      - "pubspec.lock"
-      - ".github/scripts/**"
-      - ".github/workflows/android-ui-smoke.yml"
-  workflow_dispatch:
+      - '.github/workflows/android-ui-smoke.yml'
+      - '.github/scripts/android-ui-smoke.sh'
+      - 'lib/**'
+      - 'integration_test/**'
+      - 'test/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - 'assets/**'
+      - 'android/**'
 
 permissions:
   contents: read
@@ -26,162 +25,79 @@ concurrency:
 
 jobs:
   android-ui-smoke:
-    name: Build app and run Android emulator smoke tests
+    name: Android UI and HERO Smoke Test
     runs-on: ubuntu-latest
     timeout-minutes: 40
 
-    env:
-      EXPECTED_BRANCH: fix/build-692-network-client-lifecycle
-      FLUTTER_VERSION: "3.38.1"
-      ANDROID_SERIAL: emulator-5554
-
     steps:
-      - name: Checkout intended branch commit
+      - name: Checkout exact source
         uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
           fetch-depth: 1
 
-      - name: Verify repository and branch identity
+      - name: Verify branch and commit identity
         shell: bash
         run: |
           set -euo pipefail
-          test "${GITHUB_REPOSITORY}" = "ahmedsab34-prog/sa7bi_ai_new"
-          test "${GITHUB_REF_NAME}" = "${EXPECTED_BRANCH}"
-          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
-          echo "Repository: ${GITHUB_REPOSITORY}"
-          echo "Branch: ${GITHUB_REF_NAME}"
+
+          echo "Expected branch: fix/build-692-network-client-lifecycle"
+          echo "Actual ref: ${GITHUB_REF}"
           echo "Commit: ${GITHUB_SHA}"
 
-      - name: Verify Android smoke script exists
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -s .github/scripts/android-ui-smoke.sh
-          bash -n .github/scripts/android-ui-smoke.sh
-          echo "Android smoke script syntax is valid."
+          if [[ "${GITHUB_REF}" != "refs/heads/fix/build-692-network-client-lifecycle" ]]; then
+            echo "ERROR: This workflow must run only on the approved fix branch."
+            exit 1
+          fi
 
-      - name: Set up Java
+          CHECKED_OUT_SHA="$(git rev-parse HEAD)"
+
+          if [[ "${CHECKED_OUT_SHA}" != "${GITHUB_SHA}" ]]; then
+            echo "ERROR: Checked-out source does not match workflow commit."
+            exit 1
+          fi
+
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
+          cache: gradle
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: '3.38.1'
           channel: stable
           cache: true
 
-      - name: Configure repositories for Flutter Gradle build
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Analyze Flutter source
+        run: flutter analyze --no-pub
+
+      - name: Run sticker and HERO unit tests
         shell: bash
         run: |
           set -euo pipefail
-          FLUTTER_SETTINGS="${FLUTTER_ROOT}/packages/flutter_tools/gradle/settings.gradle.kts"
-          test -f "${FLUTTER_SETTINGS}"
 
-          if ! grep -q '^pluginManagement {' "${FLUTTER_SETTINGS}"; then
-            TEMP_SETTINGS="$(mktemp)"
-            cat > "${TEMP_SETTINGS}" <<'KOTLIN'
-          pluginManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
-          }
+          flutter test --no-pub \
+            test \
+            --reporter expanded
 
-          KOTLIN
-            cat "${FLUTTER_SETTINGS}" >> "${TEMP_SETTINGS}"
-            mv "${TEMP_SETTINGS}" "${FLUTTER_SETTINGS}"
-          fi
-
-          grep -q 'google()' "${FLUTTER_SETTINGS}"
-          grep -q 'mavenCentral()' "${FLUTTER_SETTINGS}"
-
-      - name: Resolve Flutter dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          flutter --version
-          flutter pub get
-          test -s pubspec.lock
-
-      - name: Validate Dart source
-        shell: bash
-        run: |
-          set -euo pipefail
-          flutter analyze --no-pub --no-fatal-warnings --no-fatal-infos
-
-      - name: Run classic and animated sticker tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -f test/social_sticker_test.dart
-          test -f test/sa7bi_hero_chat_sticker_test.dart
-          flutter test test/social_sticker_test.dart --no-pub --reporter expanded
-          flutter test test/sa7bi_hero_chat_sticker_test.dart --no-pub --reporter expanded
-
-      - name: Prepare Android SDK components
-        shell: bash
-        run: |
-          set -euo pipefail
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
-
-          if [[ ! -x "${SDKMANAGER}" ]]; then
-            SDKMANAGER="$(command -v sdkmanager || true)"
-          fi
-
-          if [[ -z "${SDKMANAGER}" || ! -x "${SDKMANAGER}" ]]; then
-            echo "::error::sdkmanager was not found."
-            exit 1
-          fi
-
-          "${SDKMANAGER}" --install "ndk;28.2.13676358" "cmake;3.22.1"
-
-      - name: Enable KVM permissions
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ ! -e /dev/kvm ]]; then
-            echo "::error::KVM is not available on this runner."
-            exit 1
-          fi
-          sudo chmod 666 /dev/kvm
-          test -r /dev/kvm
-          test -w /dev/kvm
-
-      - name: Prepare Android smoke diagnostics
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p build/android-ui-smoke
-          {
-            echo "Repository: ${GITHUB_REPOSITORY}"
-            echo "Branch: ${GITHUB_REF_NAME}"
-            echo "Commit: ${GITHUB_SHA}"
-            echo "Runner: ${RUNNER_OS}"
-            date -u
-          } > build/android-ui-smoke/run-info.txt
-
-      - name: Run separated Android tests with continuous logcat
+      - name: Prepare Android emulator smoke test
         uses: reactivecircus/android-emulator-runner@v2.35.0
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          cores: 2
-          ram-size: 3072M
-          heap-size: 512M
+          cores: 4
+          ram-size: 4096M
+          heap-size: 1024M
           emulator-boot-timeout: 900
-          emulator-port: 5554
-          disable-linux-hw-accel: false
           disable-animations: true
-          force-avd-creation: true
-          avd-name: sa7bi-ui-smoke
           emulator-options: >-
             -no-window
             -gpu swiftshader_indirect
@@ -191,13 +107,15 @@ jobs:
             -camera-back none
             -camera-front none
           script: |
-            bash .github/scripts/android-ui-smoke.sh
+            set -euo pipefail
+            chmod +x .github/scripts/android-ui-smoke.sh
+            .github/scripts/android-ui-smoke.sh
 
-      - name: Upload Android smoke diagnostics
+      - name: Upload Android UI smoke diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: sa7bi-android-ui-smoke-diagnostics
           path: build/android-ui-smoke/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 7
