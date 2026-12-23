@@ -16,19 +16,46 @@ capture_adb() {
   if timeout \
     --signal=TERM \
     --kill-after=2s \
-    8s \
+    5s \
     adb "$@" > "${output_file}" 2>&1; then
     return 0
   else
     local status=$?
     {
       echo
-      echo "ADB diagnostic command failed or timed out."
+      echo "ADB command unavailable or timed out."
       echo "Exit status: ${status}"
       echo "Command: adb $*"
     } >> "${output_file}"
     return 0
   fi
+}
+
+wait_for_emulator() {
+  local attempt
+  local state
+
+  for attempt in $(seq 1 60); do
+    state="$(
+      timeout 5s adb -s "${ANDROID_SERIAL}" get-state 2>/dev/null \
+        || true
+    )"
+
+    if [[ "${state}" == "device" ]]; then
+      echo "Android emulator is online."
+      return 0
+    fi
+
+    if [[ "${state}" == "offline" ]]; then
+      echo "Emulator is offline; requesting ADB reconnect."
+      adb reconnect offline >/dev/null 2>&1 || true
+    fi
+
+    sleep 2
+  done
+
+  echo "ERROR: Emulator did not become online."
+  return 1
 }
 
 finish_diagnostics() {
@@ -51,14 +78,6 @@ finish_diagnostics() {
     "${DIAG}/android-logcat-final.txt" \
     logcat -d -b all -v threadtime
 
-  capture_adb \
-    "${DIAG}/memory-after-tests.txt" \
-    shell dumpsys meminfo
-
-  capture_adb \
-    "${DIAG}/processes-after-tests.txt" \
-    shell dumpsys activity processes
-
   echo "=== Diagnostics collection finished ==="
 }
 
@@ -66,26 +85,15 @@ trap finish_diagnostics EXIT
 
 echo "=== Emulator startup ==="
 
-if ! timeout \
-  --signal=TERM \
-  --kill-after=5s \
-  90s \
-  adb -s "${ANDROID_SERIAL}" wait-for-device; then
-  echo "ERROR: Android emulator did not become available."
-  exit 1
-fi
+wait_for_emulator
 
 capture_adb \
   "${DIAG}/adb-before-tests.txt" \
   devices -l
 
 capture_adb \
-  "${DIAG}/android-getprop.txt" \
-  -s "${ANDROID_SERIAL}" shell getprop
-
-capture_adb \
-  "${DIAG}/memory-before-tests.txt" \
-  -s "${ANDROID_SERIAL}" shell dumpsys meminfo
+  "${DIAG}/android-build-properties.txt" \
+  -s "${ANDROID_SERIAL}" shell getprop ro.build.version.release
 
 echo "=== Starting continuous Android logcat ==="
 
@@ -117,18 +125,16 @@ TEST_STATUS=${PIPESTATUS[0]}
 
 set -e
 
-if [[ "${TEST_STATUS}" -eq 0 ]]; then
-  echo "PASS: Navigation and HERO identity smoke test." \
-    | tee "${DIAG}/test-summary.txt"
-else
-  {
+{
+  if [[ "${TEST_STATUS}" -eq 0 ]]; then
+    echo "PASS: Navigation and HERO identity smoke test."
+  else
     echo "FAIL: Navigation and HERO identity smoke test."
     echo "Exit status: ${TEST_STATUS}"
-  } | tee "${DIAG}/test-summary.txt"
-fi
+  fi
+} | tee "${DIAG}/test-summary.txt"
 
-echo "Navigation and HERO identity test exit: ${TEST_STATUS}" \
-  > "${DIAG}/exit-status.txt"
+echo "${TEST_STATUS}" > "${DIAG}/exit-status.txt"
 
 if [[ "${TEST_STATUS}" -ne 0 ]]; then
   exit "${TEST_STATUS}"
