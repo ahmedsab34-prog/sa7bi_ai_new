@@ -75,7 +75,7 @@ jobs:
     needs: verify-source
     if: ${{ needs.verify-source.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
 
     env:
       SOURCE_SHA: ${{ needs.verify-source.outputs.source_sha }}
@@ -149,6 +149,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -166,27 +167,57 @@ jobs:
           flutter pub get --enforce-lockfile
           git diff --exit-code -- pubspec.lock
 
-      - name: Enable KVM for Android emulator
+      - name: Run Flutter analysis
         shell: bash
         run: |
           set -euo pipefail
 
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
-            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          flutter analyze --no-pub \
+            --no-fatal-warnings \
+            --no-fatal-infos \
+            2>&1 | tee flutter-analyze-report.txt
 
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
+      - name: Run Flutter unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
 
-      - name: Run Android integration smoke tests
-        uses: reactivecircus/android-emulator-runner@v2
+          flutter test --no-pub --reporter expanded \
+            2>&1 | tee flutter-test-report.txt
+
+      - name: Run Android navigation and official HERO smoke test
+        uses: reactivecircus/android-emulator-runner@v2.35.0
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
-          api-level: 35
-          target: google_apis
+          api-level: 34
+          target: default
           arch: x86_64
-          profile: pixel_7_pro
+          profile: pixel_2
+          cores: 4
+          ram-size: 4096M
+          heap-size: 1024M
+          emulator-boot-timeout: 1200
+          disable-animations: true
+          emulator-options: >-
+            -no-window
+            -gpu swiftshader_indirect
+            -noaudio
+            -no-boot-anim
+            -camera-back none
+            -camera-front none
           script: |
             set -euo pipefail
-            flutter drive --driver=test_driver/integration_test.dart --target=integration_test/sa7bi_app_smoke_test.dart --no-pub -d emulator-5554 2>&1 | tee integration-test-report.txt
+            bash .github/scripts/android-ui-smoke.sh
+
+      - name: Upload Android smoke diagnostics after failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sa7bi-android-smoke-failure-diagnostics
+          path: build/android-ui-smoke/
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Calculate APK version code
         shell: bash
@@ -274,24 +305,6 @@ jobs:
           path.write_text(content, encoding="utf-8")
           path.chmod(0o600)
           PY
-
-      - name: Analyze Flutter project
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          flutter analyze --no-pub \
-            --no-fatal-warnings \
-            --no-fatal-infos \
-            2>&1 | tee flutter-analyze-report.txt
-
-      - name: Run Flutter tests
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          flutter test --no-pub --reporter expanded \
-            2>&1 | tee flutter-test-report.txt
 
       - name: Regenerate Android release configuration
         shell: bash
@@ -404,7 +417,9 @@ jobs:
 
           cp flutter-analyze-report.txt release-artifact/
           cp flutter-test-report.txt release-artifact/
-          cp integration-test-report.txt release-artifact/
+
+          mkdir -p release-artifact/android-ui-smoke
+          cp -a build/android-ui-smoke/. release-artifact/android-ui-smoke/
 
       - name: Reject APK if source branch advanced
         uses: actions/github-script@v7
@@ -444,7 +459,7 @@ jobs:
             echo "- Backend tests: PASS"
             echo "- Primary Worker dry-run: PASS"
             echo "- Fallback Worker dry-run: PASS"
-            echo "- Android integration test: PASS"
+            echo "- Android navigation/HERO smoke test: PASS"
             echo "- Flutter analysis and tests: PASS"
             echo "- APK signature and checksum: PASS"
             echo
