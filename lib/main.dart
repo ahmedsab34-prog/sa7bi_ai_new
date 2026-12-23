@@ -1,3 +1,4 @@
+
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
@@ -59,9 +60,9 @@ Future<void> _initializeApplicationServices() async {
     } catch (_) {}
   }
 
-  try {
-    await AudioController.initialize();
-  } catch (_) {}
+  // لا نهيّئ AudioController عند بدء التطبيق.
+  // تتم تهيئة خدمة الصوت عند أول استخدام فعلي لها،
+  // لتجنب تشغيل AudioService في الخلفية دون حاجة.
 
   try {
     final ads = AdsService.instance;
