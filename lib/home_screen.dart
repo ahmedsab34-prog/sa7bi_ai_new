@@ -1,3 +1,4 @@
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -10,6 +11,7 @@ import 'monetization_config.dart';
 import 'news_webview_screen.dart';
 import 'services/ads_service.dart';
 import 'services/ai_news_service.dart' as network_news;
+import 'services/news_freshness_policy.dart';
 import 'shorts_feed_screen.dart';
 import 'tiktok_style_feed_screen.dart';
 import 'theme/sa7bi_theme.dart';
@@ -40,8 +42,6 @@ class HomeScreenState extends State<HomeScreen>
   static const String _newsCacheTimeKey = 'sa7bi_home_news_cache_time_v1';
   static const Duration _autoRefreshInterval = Duration(minutes: 20);
   static const Duration _newsTimeout = Duration(seconds: 25);
-
-  static const Duration _maximumDisplayedNewsAge = Duration(days: 30);
 
   Timer? _autoRefreshTimer;
   final ScrollController _scrollController = ScrollController();
@@ -118,16 +118,7 @@ class HomeScreenState extends State<HomeScreen>
   }
 
   bool _isFreshNews(String publishedAt) {
-    final parsed =
-        network_news.AiNewsService.parseNewsDate(publishedAt);
-
-    if (parsed == null) return true;
-
-    final age =
-        DateTime.now().toUtc().difference(parsed.toUtc());
-
-    return !age.isNegative &&
-        age <= _maximumDisplayedNewsAge;
+    return NewsFreshnessPolicy.isFresh(publishedAt);
   }
 
   bool _isSafeHttpUrl(String value) {
@@ -289,8 +280,8 @@ class HomeScreenState extends State<HomeScreen>
       } else {
         setState(() {
           _error = _news.isEmpty
-              ? 'مصادر الأخبار لم تُرجع أخبارًا قابلة للعرض الآن. اسحب للتحديث مرة أخرى بعد قليل.'
-              : 'لم تصل قائمة جديدة من المصادر؛ ما زالت آخر الأخبار المحفوظة ظاهرة.';
+              ? 'مصادر الأخبار لم تُرجع أخبارًا حديثة قابلة للعرض الآن. اسحب للتحديث مرة أخرى بعد قليل.'
+              : 'لم تصل قائمة جديدة من المصادر؛ ما زالت آخر الأخبار الصالحة ظاهرة.';
         });
       }
     } on network_news.NewsServiceException catch (error) {
@@ -299,7 +290,7 @@ class HomeScreenState extends State<HomeScreen>
       setState(() {
         _error = _news.isEmpty
             ? error.message
-            : 'تعذر تحديث الأخبار: ${error.message} ما زالت الأخبار المحفوظة ظاهرة.';
+            : 'تعذر تحديث الأخبار: ${error.message} ما زالت الأخبار الصالحة المحفوظة ظاهرة.';
       });
     } on TimeoutException {
       if (!mounted) return;
@@ -307,7 +298,7 @@ class HomeScreenState extends State<HomeScreen>
       setState(() {
         _error = _news.isEmpty
             ? 'تأخر تحميل الأخبار. تحقق من الإنترنت وحاول مرة أخرى.'
-            : 'الاتصال بطيء؛ تعرض الأخبار المحفوظة لحين نجاح التحديث.';
+            : 'الاتصال بطيء؛ تعرض الأخبار الصالحة المحفوظة لحين نجاح التحديث.';
       });
     } catch (_) {
       if (!mounted) return;
@@ -315,7 +306,7 @@ class HomeScreenState extends State<HomeScreen>
       setState(() {
         _error = _news.isEmpty
             ? 'تعذر تحميل الأخبار حاليًا. تحقق من الإنترنت وحاول مرة أخرى.'
-            : 'تعذر تحديث الأخبار؛ ما زالت الأخبار المحفوظة ظاهرة.';
+            : 'تعذر تحديث الأخبار؛ ما زالت الأخبار الصالحة المحفوظة ظاهرة.';
       });
     } finally {
       if (mounted) {
