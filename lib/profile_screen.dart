@@ -624,8 +624,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       child: SafeArea(
         child: Column(
           children: [
+            // صفحة الحساب مفتوحة بالفعل؛ لا نعرض زرًا يعيد إليها مرة أخرى.
             AppHeader(
-              onProfileTap: widget.onProfileTap,
               onAudioTap: widget.onAudio,
             ),
             Expanded(
