@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <!--
+          اختبار التنقل لا يحتاج إلى اكتشاف خدمة الوسائط من النظام.
+          تظل الخدمة متاحة داخليًا للتطبيق عند طلب تشغيل الصوت.
+          نسخة Release تحتفظ بإعداد exported=true الأصلي.
+        -->
+        <service
+            android:name="com.ryanheise.audioservice.AudioService"
+            android:exported="false"
+            tools:replace="android:exported" />
+    </application>
+
+</manifest>
