@@ -589,7 +589,7 @@ class _MainContainerScreenState
                     label: 'حسابي',
                   ),
                 ],
-              ],
+              ),
             ),
           ),
         ),
