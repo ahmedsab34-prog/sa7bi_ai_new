@@ -1,4 +1,3 @@
-
 #!/usr/bin/env bash
 
 set -Eeuo pipefail
@@ -58,6 +57,37 @@ wait_for_emulator() {
   return 1
 }
 
+disable_emulator_bluetooth() {
+  echo "=== Isolating Bluetooth on CI emulator ==="
+
+  capture_adb \
+    "${DIAG}/bluetooth-before.txt" \
+    -s "${ANDROID_SERIAL}" shell dumpsys bluetooth_manager
+
+  if timeout \
+    --signal=TERM \
+    --kill-after=2s \
+    10s \
+    adb -s "${ANDROID_SERIAL}" shell svc bluetooth disable \
+    > "${DIAG}/bluetooth-disable-command.txt" 2>&1; then
+    echo "Bluetooth disable command completed."
+  else
+    echo "WARNING: Bluetooth disable command did not complete."
+  fi
+
+  sleep 5
+
+  capture_adb \
+    "${DIAG}/bluetooth-setting-after.txt" \
+    -s "${ANDROID_SERIAL}" shell settings get global bluetooth_on
+
+  capture_adb \
+    "${DIAG}/bluetooth-after.txt" \
+    -s "${ANDROID_SERIAL}" shell dumpsys bluetooth_manager
+
+  echo "Bluetooth isolation diagnostics saved."
+}
+
 finish_diagnostics() {
   trap - EXIT
   set +e
@@ -94,6 +124,8 @@ capture_adb \
 capture_adb \
   "${DIAG}/android-build-properties.txt" \
   -s "${ANDROID_SERIAL}" shell getprop ro.build.version.release
+
+disable_emulator_bluetooth
 
 echo "=== Starting continuous Android logcat ==="
 
