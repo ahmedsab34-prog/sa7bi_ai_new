@@ -435,8 +435,6 @@ class _MainContainerScreenState
     final isChatTab = index == 1;
 
     return PopScope<Object?>(
-      // الرجوع من التبويبات يعيد المستخدم إلى الرئيسية.
-      // من الرئيسية يسمح بالرجوع والخروج المعتاد.
       canPop: index == 0,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || !mounted) return;
@@ -553,7 +551,6 @@ class _MainContainerScreenState
             ],
           ),
         ),
-        // شريط سفلي مضغوط بأربع خانات مع إبقاء مساحة اللمس واضحة.
         bottomNavigationBar: DecoratedBox(
           decoration: BoxDecoration(
             color: Sa7biTheme.surface,
@@ -633,146 +630,151 @@ class MiniAudioPlayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<MediaItem?>(
-      stream: AudioController.handler?.mediaItem,
-      builder: (context, mediaSnapshot) {
-        final item = mediaSnapshot.data;
-
-        if (item == null) {
-          return const SizedBox.shrink();
-        }
-
+    return ValueListenableBuilder<bool>(
+      valueListenable: AudioController.isPlayingNotifier,
+      builder: (context, _) {
+        // إعادة بناء الشريط بعد إنشاء AudioHandler عند أول تشغيل.
         final handler = AudioController.handler;
-
         if (handler == null) {
           return const SizedBox.shrink();
         }
 
-        return Material(
-          color: Colors.transparent,
-          child: Container(
-            height: 56,
-            padding: const EdgeInsets.symmetric(horizontal: 7),
-            decoration: BoxDecoration(
-              color: Sa7biTheme.surface.withValues(alpha: 0.98),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: Sa7biTheme.border),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x66000000),
-                  blurRadius: 19,
-                  offset: Offset(0, 6),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                GestureDetector(
-                  onTap: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute<void>(
-                      builder: (_) => AudioCenterWithHeader(
-                        onProfileTap: onProfileTap,
-                      ),
-                    ),
-                  ),
-                  child: Container(
-                    width: 38,
-                    height: 38,
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: Sa7biTheme.brandGradient,
-                    ),
-                    child: const Icon(
-                      Icons.graphic_eq_rounded,
-                      color: Color(0xFF08111C),
-                      size: 21,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: GestureDetector(
-                    onTap: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute<void>(
-                        builder: (_) => AudioCenterWithHeader(
-                          onProfileTap: onProfileTap,
-                        ),
-                      ),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          item.title,
-                          textDirection: TextDirection.rtl,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Sa7biTheme.textPrimary,
-                            fontWeight: FontWeight.w900,
-                            fontSize: 11,
-                          ),
-                        ),
-                        Text(
-                          item.artist ?? 'صاحبي AI',
-                          textDirection: TextDirection.rtl,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Sa7biTheme.textSecondary,
-                            fontSize: 9,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                StreamBuilder<PlaybackState>(
-                  stream: handler.playbackState,
-                  builder: (context, snapshot) {
-                    final playing =
-                        snapshot.data?.playing ?? false;
+        return StreamBuilder<MediaItem?>(
+          stream: handler.mediaItem,
+          builder: (context, mediaSnapshot) {
+            final item = mediaSnapshot.data;
 
-                    return IconButton(
+            if (item == null) {
+              return const SizedBox.shrink();
+            }
+
+            return Material(
+              color: Colors.transparent,
+              child: Container(
+                height: 56,
+                padding: const EdgeInsets.symmetric(horizontal: 7),
+                decoration: BoxDecoration(
+                  color: Sa7biTheme.surface.withValues(alpha: 0.98),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: Sa7biTheme.border),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x66000000),
+                      blurRadius: 19,
+                      offset: Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    GestureDetector(
+                      onTap: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => AudioCenterWithHeader(
+                            onProfileTap: onProfileTap,
+                          ),
+                        ),
+                      ),
+                      child: Container(
+                        width: 38,
+                        height: 38,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: Sa7biTheme.brandGradient,
+                        ),
+                        child: const Icon(
+                          Icons.graphic_eq_rounded,
+                          color: Color(0xFF08111C),
+                          size: 21,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => Navigator.of(context).push<void>(
+                          MaterialPageRoute<void>(
+                            builder: (_) => AudioCenterWithHeader(
+                              onProfileTap: onProfileTap,
+                            ),
+                          ),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              item.title,
+                              textDirection: TextDirection.rtl,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Sa7biTheme.textPrimary,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 11,
+                              ),
+                            ),
+                            Text(
+                              item.artist ?? 'صاحبي AI',
+                              textDirection: TextDirection.rtl,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Sa7biTheme.textSecondary,
+                                fontSize: 9,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    StreamBuilder<PlaybackState>(
+                      stream: handler.playbackState,
+                      builder: (context, snapshot) {
+                        final playing =
+                            snapshot.data?.playing ?? false;
+
+                        return IconButton(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 38,
+                            minHeight: 38,
+                          ),
+                          onPressed: () {
+                            if (playing) {
+                              handler.pause();
+                            } else {
+                              handler.play();
+                            }
+                          },
+                          icon: Icon(
+                            playing
+                                ? Icons.pause_rounded
+                                : Icons.play_arrow_rounded,
+                            color: Sa7biTheme.cyan,
+                            size: 25,
+                          ),
+                        );
+                      },
+                    ),
+                    IconButton(
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(
-                        minWidth: 38,
+                        minWidth: 30,
                         minHeight: 38,
                       ),
-                      onPressed: () {
-                        if (playing) {
-                          handler.pause();
-                        } else {
-                          handler.play();
-                        }
-                      },
-                      icon: Icon(
-                        playing
-                            ? Icons.pause_rounded
-                            : Icons.play_arrow_rounded,
-                        color: Sa7biTheme.cyan,
-                        size: 25,
+                      onPressed: () => handler.stop(),
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        color: Sa7biTheme.textSecondary,
+                        size: 18,
                       ),
-                    );
-                  },
+                    ),
+                  ],
                 ),
-                IconButton(
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 30,
-                    minHeight: 38,
-                  ),
-                  onPressed: () => handler.stop(),
-                  icon: const Icon(
-                    Icons.close_rounded,
-                    color: Sa7biTheme.textSecondary,
-                    size: 18,
-                  ),
-                ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
     );
