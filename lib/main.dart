@@ -589,7 +589,7 @@ class _MainContainerScreenState
                     label: 'حسابي',
                   ),
                 ],
-              ),
+              ],
             ),
           ),
         ),
@@ -632,7 +632,7 @@ class MiniAudioPlayer extends StatelessWidget {
   Widget build(BuildContext context) {
     return ValueListenableBuilder<bool>(
       valueListenable: AudioController.isPlayingNotifier,
-      builder: (context, _) {
+      builder: (context, isPlaying, child) {
         // إعادة بناء الشريط بعد إنشاء AudioHandler عند أول تشغيل.
         final handler = AudioController.handler;
         if (handler == null) {
