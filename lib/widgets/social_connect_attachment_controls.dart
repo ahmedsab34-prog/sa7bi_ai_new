@@ -1,3 +1,4 @@
+
 import 'dart:async';
 import 'dart:io';
 
@@ -63,7 +64,7 @@ class _SocialConnectAttachmentControlsState
     super.dispose();
   }
 
-  Future<void> _pickHeroSticker() async {
+  Future<void> _pickSticker() async {
     if (_busy || _recording) return;
 
     final messageText = await Sa7biHeroStickerPicker.show(context);
@@ -230,11 +231,11 @@ class _SocialConnectAttachmentControlsState
       mainAxisSize: MainAxisSize.min,
       children: [
         IconButton(
-          tooltip: 'ملصقات ثابتة ومتحركة وثلاثية الأبعاد',
+          tooltip: 'الملصقات',
           visualDensity: VisualDensity.compact,
           constraints: const BoxConstraints(minWidth: 38, minHeight: 42),
           padding: EdgeInsets.zero,
-          onPressed: _busy || _recording ? null : _pickHeroSticker,
+          onPressed: _busy || _recording ? null : _pickSticker,
           icon: _busy
               ? const SizedBox(
                   width: 18,
