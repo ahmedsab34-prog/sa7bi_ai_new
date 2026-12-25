@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 
 class ChatComposer extends StatefulWidget {
@@ -294,7 +293,7 @@ class _ChatComposerState extends State<ChatComposer> {
               if (widget.onSticker != null)
                 _ComposerIconButton(
                   icon: Icons.emoji_emotions_rounded,
-                  tooltip: 'ملصقات صاحبي وHERO',
+                  tooltip: 'الملصقات',
                   enabled: !disabled,
                   color: const Color(0xFFFFD76A),
                   onTap: widget.onSticker,
