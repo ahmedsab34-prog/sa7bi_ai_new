@@ -9,33 +9,24 @@ import 'package:sa7bi_ai/interactive_experiences_screen.dart';
 import 'package:sa7bi_ai/profile_screen.dart';
 import 'package:sa7bi_ai/widgets/app_header.dart';
 import 'package:sa7bi_ai/widgets/khalasana_portal.dart';
-import 'package:sa7bi_ai/widgets/sa7bi_hero_identity.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets(
-    'Sa7bi AI navigation and official HERO identity smoke test',
+    'Sa7bi AI navigation and new Khalasana identity smoke test',
     (tester) async {
       await tester.pumpWidget(const sa7bi.Sa7biAiApp());
       await tester.pump(const Duration(seconds: 2));
 
       expect(find.byType(AppHeader), findsOneWidget);
       expect(find.byType(KhalasanaPortal), findsOneWidget);
-      expect(find.byType(Sa7biHeroIdentity), findsOneWidget);
 
-      final heroImage = find.descendant(
-        of: find.byType(Sa7biHeroIdentity),
-        matching: find.byWidgetPredicate(
-          (widget) =>
-              widget is Image &&
-              widget.image is AssetImage &&
-              (widget.image as AssetImage).assetName ==
-                  'assets/3d/hero_identity/stickers/hero_full_identity.png',
-        ),
+      // شخصية HERO لم تعد جزءًا من واجهة التطبيق التشغيلية.
+      expect(
+        find.byKey(const ValueKey<String>('sa7bi-hero-identity')),
+        findsNothing,
       );
-
-      expect(heroImage, findsOneWidget);
 
       final pageViewFinder = find.byWidgetPredicate(
         (widget) =>
@@ -56,8 +47,12 @@ void main() {
       expect(find.byType(ProfileScreen), findsOneWidget);
 
       await _tapMainTab(tester, 'الرئيسية');
+
       expect(find.byType(KhalasanaPortal), findsOneWidget);
-      expect(find.byType(Sa7biHeroIdentity), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('sa7bi-hero-identity')),
+        findsNothing,
+      );
 
       final pageView = pageViewFinder.first;
       final topLeft = tester.getTopLeft(pageView);
