@@ -127,19 +127,6 @@ class _SocialPublicChatScreenState extends State<SocialPublicChatScreen> {
     );
   }
 
-  Future<void> _pickHeroSticker() async {
-    if (_sending) return;
-
-    final token = await Sa7biHeroStickerPicker.show(context);
-    if (!mounted || token == null || token.trim().isEmpty) return;
-
-    // Keep any draft text the user has already typed.
-    await _sendContent(
-      token,
-      clearComposer: false,
-    );
-  }
-
   Future<void> _sendContent(
     String value, {
     required bool clearComposer,
@@ -399,35 +386,6 @@ class _SocialPublicChatScreenState extends State<SocialPublicChatScreen> {
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(22),
                     borderSide: BorderSide.none,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 6),
-            Tooltip(
-              message: 'ملصقات HERO',
-              child: Material(
-                color: const Color(0xFF172033),
-                shape: const CircleBorder(),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  key: const ValueKey<String>('public-chat-hero-stickers'),
-                  onTap: _sending ? null : _pickHeroSticker,
-                  child: SizedBox(
-                    width: 46,
-                    height: 46,
-                    child: IgnorePointer(
-                      child: Image.asset(
-                        'assets/3d/hero_identity/gifs/hero_icon_energy_idle.gif',
-                        fit: BoxFit.contain,
-                        gaplessPlayback: true,
-                        errorBuilder: (_, __, ___) => const Icon(
-                          Icons.smart_toy_rounded,
-                          color: Color(0xFFFFD76A),
-                          size: 25,
-                        ),
-                      ),
-                    ),
                   ),
                 ),
               ),
