@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -6,7 +5,7 @@ import 'package:sa7bi_ai/chat_tab_screen.dart';
 
 void main() {
   testWidgets(
-    'Chat tab opens the public chat directly',
+    'Chat tab opens the public chat without the retired HERO sticker control',
     (tester) async {
       tester.view.physicalSize = const Size(1080, 3200);
       tester.view.devicePixelRatio = 1.0;
@@ -28,6 +27,7 @@ void main() {
       );
 
       expect(find.text('الشات العام'), findsOneWidget);
+
       expect(
         find.text('غرفة واحدة تجمع أصحاب صاحبي'),
         findsOneWidget,
@@ -48,11 +48,17 @@ void main() {
         findsOneWidget,
       );
 
+      // زر ملصقات HERO القديم يجب ألا يعود.
       expect(
         find.byKey(
           const ValueKey<String>('public-chat-hero-stickers'),
         ),
-        findsOneWidget,
+        findsNothing,
+      );
+
+      expect(
+        find.byTooltip('ملصقات HERO'),
+        findsNothing,
       );
 
       expect(tester.takeException(), isNull);
