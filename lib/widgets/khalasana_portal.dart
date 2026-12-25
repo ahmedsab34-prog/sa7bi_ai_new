@@ -1,10 +1,8 @@
 
 import 'package:flutter/material.dart';
 
-import 'sa7bi_hero_identity.dart';
-
-/// بوابة خلّصانة العائمة بشخصية Sa7bi HERO الرسمية.
-/// خلفية دائرية ونبض ذهبي/سماوي خفيف.
+/// بوابة خلصانة AI العائمة.
+/// تصميم مستقل بلا شخصية أو صور، بحركة خفيفة لا تحجب المحتوى.
 class KhalasanaPortal extends StatefulWidget {
   const KhalasanaPortal({
     super.key,
@@ -19,8 +17,8 @@ class KhalasanaPortal extends StatefulWidget {
 
 class _KhalasanaPortalState extends State<KhalasanaPortal>
     with SingleTickerProviderStateMixin {
-  static const double _width = 64;
-  static const double _height = 72;
+  static const double _width = 72;
+  static const double _height = 68;
 
   Offset _dragOffset = Offset.zero;
 
@@ -32,7 +30,7 @@ class _KhalasanaPortalState extends State<KhalasanaPortal>
 
     _pulseController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 2400),
+      duration: const Duration(milliseconds: 3000),
     )..repeat(reverse: true);
   }
 
@@ -67,7 +65,7 @@ class _KhalasanaPortalState extends State<KhalasanaPortal>
       offset: _dragOffset,
       child: Semantics(
         button: true,
-        label: 'افتح خلّصانة أو اسحب لتحريك شخصية صاحبي',
+        label: 'خلصانة AI، اضغط لفتح الخدمات أو اسحب لتحريك الأيقونة',
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
@@ -79,88 +77,85 @@ class _KhalasanaPortalState extends State<KhalasanaPortal>
               animation: _pulseController,
               builder: (context, child) {
                 final pulse = _pulseController.value;
-                final glowOpacity = 0.35 + (pulse * 0.35);
-                final glowBlur = 9.0 + (pulse * 7.0);
+                final glow = 0.16 + (pulse * 0.14);
 
-                return Stack(
-                  alignment: Alignment.center,
-                  clipBehavior: Clip.none,
-                  children: [
-                    // الخلفية الدائرية خلف الشخصية.
-                    Container(
-                      width: 59,
-                      height: 59,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: const RadialGradient(
-                          colors: [
-                            Color(0xFF183653),
-                            Color(0xFF09182B),
-                            Color(0xFF050D19),
-                          ],
-                          stops: [0.0, 0.72, 1.0],
-                        ),
-                        border: Border.all(
-                          color: Color.lerp(
-                            const Color(0xFFFFC857),
-                            const Color(0xFF55D9FF),
-                            pulse,
-                          )!.withValues(alpha: 0.65 + pulse * 0.25),
-                          width: 1.4,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFFFFC857)
-                                .withValues(alpha: glowOpacity * 0.45),
-                            blurRadius: glowBlur,
-                            spreadRadius: 1.0 + pulse,
-                          ),
-                          BoxShadow(
-                            color: const Color(0xFF55D9FF)
-                                .withValues(alpha: glowOpacity * 0.35),
-                            blurRadius: glowBlur + 3,
-                            spreadRadius: 0.5,
-                          ),
+                return Center(
+                  child: Container(
+                    width: 65,
+                    height: 57,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Color(0xFF193957),
+                          Color(0xFF0B1B30),
+                          Color(0xFF050D19),
                         ],
                       ),
-                    ),
-
-                    // الشخصية الرسمية فوق الدائرة دون قصّها.
-                    Positioned.fill(
-                      child: Transform.translate(
-                        offset: Offset(0, -1.5 * pulse),
-                        child: const Sa7biHeroIdentity(
-                          compact: true,
-                          mood: Sa7biHeroMood.neutral,
-                          animate: true,
-                          fit: BoxFit.contain,
-                        ),
+                      border: Border.all(
+                        color: Color.lerp(
+                          const Color(0xFFFFD36A),
+                          const Color(0xFF55D9FF),
+                          pulse,
+                        )!.withValues(alpha: 0.75),
+                        width: 1.2,
                       ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFFFFC857)
+                              .withValues(alpha: glow),
+                          blurRadius: 10 + (pulse * 4),
+                          spreadRadius: 0.5,
+                        ),
+                        BoxShadow(
+                          color: const Color(0xFF55D9FF)
+                              .withValues(alpha: glow * 0.65),
+                          blurRadius: 12,
+                          spreadRadius: 0.2,
+                        ),
+                      ],
                     ),
-
-                    // لمعة صغيرة متحركة أسفل الدائرة.
-                    Positioned(
-                      bottom: 2,
-                      child: Opacity(
-                        opacity: 0.45 + pulse * 0.45,
-                        child: Container(
-                          width: 19 + (pulse * 7),
-                          height: 2,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFFD36A),
-                            borderRadius: BorderRadius.circular(8),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFFFFC857)
-                                    .withValues(alpha: 0.8),
-                                blurRadius: 7,
-                              ),
-                            ],
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.auto_awesome_rounded,
+                          size: 17 + (pulse * 1.5),
+                          color: const Color(0xFFFFD36A),
+                        ),
+                        const SizedBox(height: 1),
+                        const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'خلصانة',
+                            maxLines: 1,
+                            style: TextStyle(
+                              color: Color(0xFFFFE2A0),
+                              fontSize: 14,
+                              fontWeight: FontWeight.w900,
+                              height: 1.1,
+                            ),
                           ),
                         ),
-                      ),
+                        const Text(
+                          'AI',
+                          style: TextStyle(
+                            color: Color(0xFF65DDF4),
+                            fontSize: 9,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.4,
+                            height: 1.1,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 );
               },
             ),
