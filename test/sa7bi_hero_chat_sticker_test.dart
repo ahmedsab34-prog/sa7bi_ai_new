@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sa7bi_ai/models/sa7bi_hero_chat_sticker.dart';
 import 'package:sa7bi_ai/models/social_sticker.dart';
 import 'package:sa7bi_ai/widgets/sa7bi_hero_sticker_kit.dart';
+import 'package:sa7bi_ai/widgets/social_sticker_kit.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
