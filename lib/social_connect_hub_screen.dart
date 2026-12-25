@@ -2,7 +2,6 @@
 import 'package:flutter/material.dart';
 
 import 'interactive_experiences_screen.dart';
-import 'sa7bi_hero_3d_screen.dart';
 import 'social_connections_screen.dart';
 import 'social_groups_workspace_screen.dart';
 import 'social_public_chat_screen.dart';
@@ -45,17 +44,6 @@ class SocialConnectHubScreen extends StatelessWidget {
           name: '/interactive-experiences',
         ),
         builder: (_) => const InteractiveExperiencesScreen(),
-      ),
-    );
-  }
-
-  void _openHero(BuildContext context) {
-    Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        settings: const RouteSettings(
-          name: '/sa7bi-hero-3d',
-        ),
-        builder: (_) => const Sa7biHero3DScreen(),
       ),
     );
   }
@@ -132,11 +120,6 @@ class SocialConnectHubScreen extends StatelessWidget {
                 tag: 'ألعاب وتحديات',
                 buttonText: 'افتح الألعاب',
                 onPressed: () => _openGames(context),
-              ),
-              const SizedBox(height: 17),
-
-              _HeroPreviewCard(
-                onPressed: () => _openHero(context),
               ),
               const SizedBox(height: 17),
 
@@ -350,75 +333,6 @@ class _ConnectDestinationCard extends StatelessWidget {
                 ),
               ),
             ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _HeroPreviewCard extends StatelessWidget {
-  const _HeroPreviewCard({
-    required this.onPressed,
-  });
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return Sa7biGlassSurface(
-      padding: const EdgeInsets.all(14),
-      radius: 21,
-      borderColor: Sa7biTheme.borderGold,
-      gradient: Sa7biTheme.wineGradient,
-      onTap: onPressed,
-      child: Row(
-        children: [
-          Container(
-            width: 51,
-            height: 51,
-            decoration: BoxDecoration(
-              color: Sa7biTheme.gold.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: Sa7biTheme.gold.withValues(alpha: 0.35),
-              ),
-            ),
-            child: const Icon(
-              Icons.shield_rounded,
-              color: Sa7biTheme.goldBright,
-              size: 28,
-            ),
-          ),
-          const SizedBox(width: 12),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'صاحبي HERO',
-                  style: TextStyle(
-                    color: Sa7biTheme.textPrimary,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                SizedBox(height: 5),
-                Text(
-                  'شخصية صاحبي الرئيسية',
-                  style: TextStyle(
-                    color: Sa7biTheme.goldBright,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const Icon(
-            Icons.arrow_back_ios_new_rounded,
-            color: Sa7biTheme.goldBright,
-            size: 16,
           ),
         ],
       ),
