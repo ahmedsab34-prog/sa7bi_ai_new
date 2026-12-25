@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -6,7 +5,7 @@ import 'package:sa7bi_ai/social_connect_hub_screen.dart';
 
 void main() {
   testWidgets(
-    'Connect hub shows public chat first, private chats, groups and one HERO',
+    'Connect hub shows chat, private conversations, groups and games without HERO',
     (tester) async {
       tester.view.physicalSize = const Size(1080, 3200);
       tester.view.devicePixelRatio = 1.0;
@@ -21,11 +20,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Current public room destination.
       final publicRoom = find.text('الغرفة العامة');
       final privateChats = find.text('محادثاتي الخاصة');
       final groups = find.text('المجموعات');
-      final hero = find.text('صاحبي HERO');
+      final games = find.text('مركز الألعاب');
 
       expect(publicRoom, findsOneWidget);
       expect(find.text('افتح الشات العام'), findsOneWidget);
@@ -36,9 +34,9 @@ void main() {
       expect(groups, findsOneWidget);
       expect(find.text('استكشف المجموعات'), findsOneWidget);
 
-      expect(hero, findsOneWidget);
+      expect(games, findsOneWidget);
+      expect(find.text('افتح الألعاب'), findsOneWidget);
 
-      // Verify destination order.
       expect(
         tester.getTopLeft(publicRoom).dy,
         lessThan(tester.getTopLeft(privateChats).dy),
@@ -51,18 +49,13 @@ void main() {
 
       expect(
         tester.getTopLeft(groups).dy,
-        lessThan(tester.getTopLeft(hero).dy),
+        lessThan(tester.getTopLeft(games).dy),
       );
 
-      // HERO is the only character destination.
-      expect(find.text('صاحبي HERO'), findsOneWidget);
-      expect(find.text('صاحبي الرفيق'), findsNothing);
-      expect(
-        find.textContaining('شخصية صاحبي 3D'),
-        findsNothing,
-      );
+      // الشخصية التشغيلية القديمة لم تعد تظهر في Connect.
+      expect(find.text('صاحبي HERO'), findsNothing);
+      expect(find.textContaining('شخصية صاحبي 3D'), findsNothing);
 
-      // Current privacy notice.
       final safetyNotice = find.textContaining(
         'حافظ على خصوصيتك',
       );
