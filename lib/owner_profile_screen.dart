@@ -26,6 +26,9 @@ class OwnerProfileScreen extends StatelessWidget {
   static const String founderImage =
       'file_00000000b58881f4b9d70abfa1298442.png';
 
+  static const String heroImage =
+      'assets/3d/hero_identity/stickers/hero_full_identity.png';
+
   @override
   Widget build(BuildContext context) {
     final year = DateTime.now().year;
@@ -105,39 +108,23 @@ class OwnerProfileScreen extends StatelessWidget {
       ),
       child: Column(
         children: [
-          Container(
-            width: 132,
-            height: 132,
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: Sa7biTheme.brandGradient,
-              boxShadow: [
-                BoxShadow(
-                  color: Sa7biTheme.cyan.withValues(alpha: 0.24),
-                  blurRadius: 18,
-                  spreadRadius: 1,
-                ),
-              ],
-            ),
-            child: ClipOval(
-              child: Image.asset(
-                founderImage,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) {
-                  return const ColoredBox(
-                    color: Sa7biTheme.navyDeep,
-                    child: Icon(
-                      Icons.person_rounded,
-                      color: Sa7biTheme.cyan,
-                      size: 58,
-                    ),
-                  );
-                },
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              _buildPortrait(
+                image: founderImage,
+                label: 'المؤسس',
+                isFounder: true,
               ),
-            ),
+              const SizedBox(width: 22),
+              _buildPortrait(
+                image: heroImage,
+                label: 'شخصية المشروع السابقة',
+                isFounder: false,
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 20),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -246,6 +233,72 @@ class OwnerProfileScreen extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildPortrait({
+    required String image,
+    required String label,
+    required bool isFounder,
+  }) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 112,
+          height: 112,
+          padding: EdgeInsets.all(isFounder ? 3 : 5),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: isFounder ? Sa7biTheme.brandGradient : null,
+            color: isFounder ? null : Sa7biTheme.navyDeep,
+            border: isFounder
+                ? null
+                : Border.all(
+                    color: Sa7biTheme.wine.withValues(alpha: 0.75),
+                    width: 1.5,
+                  ),
+            boxShadow: [
+              BoxShadow(
+                color: (isFounder
+                        ? Sa7biTheme.cyan
+                        : Sa7biTheme.wine)
+                    .withValues(alpha: 0.22),
+                blurRadius: 17,
+                spreadRadius: 1,
+              ),
+            ],
+          ),
+          child: ClipOval(
+            child: Image.asset(
+              image,
+              fit: isFounder ? BoxFit.cover : BoxFit.contain,
+              errorBuilder: (context, error, stackTrace) {
+                return const ColoredBox(
+                  color: Sa7biTheme.navyDeep,
+                  child: Icon(
+                    Icons.auto_awesome_rounded,
+                    color: Sa7biTheme.cyan,
+                    size: 48,
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          label,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: isFounder
+                ? Sa7biTheme.textPrimary
+                : Sa7biTheme.textSecondary,
+            fontSize: isFounder ? 12 : 10,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ],
     );
   }
 
@@ -444,7 +497,7 @@ class OwnerProfileScreen extends StatelessWidget {
                 context: context,
                 title: 'YouTube',
                 handle: '@ahmedsab3440',
-                icon: Icons.play_circle_fill_rounded,
+                icon: Icons.play_circle_fill,
                 color: const Color(0xFFFF4545),
                 url: 'https://www.youtube.com/@ahmedsab3440',
               ),
