@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -14,7 +13,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets(
-    'Sa7bi AI navigation and new Khalasana identity smoke test',
+    'Sa7bi AI navigation and retired HERO identity smoke test',
     (tester) async {
       await tester.pumpWidget(const sa7bi.Sa7biAiApp());
       await tester.pump(const Duration(seconds: 2));
@@ -22,11 +21,7 @@ void main() {
       expect(find.byType(AppHeader), findsOneWidget);
       expect(find.byType(KhalasanaPortal), findsOneWidget);
 
-      // شخصية HERO لم تعد جزءًا من واجهة التطبيق التشغيلية.
-      expect(
-        find.byKey(const ValueKey<String>('sa7bi-hero-identity')),
-        findsNothing,
-      );
+      _expectNoOperationalHero(tester);
 
       final pageViewFinder = find.byWidgetPredicate(
         (widget) =>
@@ -39,20 +34,18 @@ void main() {
 
       await _tapMainTab(tester, 'الشات');
       expect(find.byType(ChatTabScreen), findsOneWidget);
+      _expectNoOperationalHero(tester);
 
       await _tapMainTab(tester, 'الألعاب');
       expect(find.byType(InteractiveExperiencesScreen), findsOneWidget);
+      _expectNoOperationalHero(tester);
 
       await _tapMainTab(tester, 'حسابي');
       expect(find.byType(ProfileScreen), findsOneWidget);
 
       await _tapMainTab(tester, 'الرئيسية');
-
       expect(find.byType(KhalasanaPortal), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey<String>('sa7bi-hero-identity')),
-        findsNothing,
-      );
+      _expectNoOperationalHero(tester);
 
       final pageView = pageViewFinder.first;
       final topLeft = tester.getTopLeft(pageView);
@@ -73,6 +66,22 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+}
+
+void _expectNoOperationalHero(WidgetTester tester) {
+  expect(
+    find.byKey(const ValueKey<String>('sa7bi-hero-identity')),
+    findsNothing,
+  );
+
+  expect(
+    find.byWidgetPredicate(
+      (widget) => widget.runtimeType.toString() == 'Sa7biHeroIdentity',
+    ),
+    findsNothing,
+  );
+
+  expect(find.text('صاحبي HERO'), findsNothing);
 }
 
 Finder _mainTabButton(String label) {
