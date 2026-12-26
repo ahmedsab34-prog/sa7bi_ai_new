@@ -27,6 +27,77 @@ capture_adb() {
   fi
 }
 
+capture_host_diagnostics() {
+  local label="$1"
+  local report="${DIAG}/host-${label}.txt"
+
+  echo "=== Capturing host diagnostics: ${label} ==="
+
+  {
+    echo "Timestamp:"
+    date -u
+
+    echo
+    echo "=== Host identity ==="
+    hostname
+    uname -a
+
+    echo
+    echo "=== CPU information ==="
+    getconf _NPROCESSORS_ONLN || true
+    grep -m 1 "model name" /proc/cpuinfo || true
+
+    echo
+    echo "=== Memory ==="
+    free -h || true
+    grep -E "MemTotal|MemAvailable|SwapTotal|SwapFree" \
+      /proc/meminfo || true
+
+    echo
+    echo "=== Disk ==="
+    df -h || true
+
+    echo
+    echo "=== Emulator and ADB processes ==="
+    ps -eo pid,ppid,stat,%cpu,%mem,etime,args \
+      | grep -E "[e]mulator|[q]emu|[a]db" || true
+
+    echo
+    echo "=== Process limits ==="
+    ulimit -a || true
+
+    echo
+    echo "=== KVM status ==="
+    if [[ -e /dev/kvm ]]; then
+      ls -l /dev/kvm || true
+      test -r /dev/kvm \
+        && echo "KVM readable: yes" \
+        || echo "KVM readable: no"
+      test -w /dev/kvm \
+        && echo "KVM writable: yes" \
+        || echo "KVM writable: no"
+    else
+      echo "/dev/kvm is missing."
+    fi
+
+    echo
+    echo "=== ADB devices ==="
+    timeout 10s adb devices -l || true
+
+    echo
+    echo "=== ADB server ==="
+    timeout 10s adb server-status || true
+
+    echo
+    echo "=== Recent kernel messages ==="
+    timeout 10s sudo dmesg -T 2>&1 \
+      | tail -n 120 || true
+
+  } > "${report}" 2>&1
+
+  echo "Host diagnostics saved: ${report}"
+}
+
 wait_for_emulator() {
   local attempt
   local state
@@ -118,6 +189,8 @@ finish_diagnostics() {
 
   echo "=== Collecting bounded Android diagnostics ==="
 
+  capture_host_diagnostics "final"
+
   if [[ -n "${LOGCAT_PID}" ]] &&
      kill -0 "${LOGCAT_PID}" 2>/dev/null; then
     kill "${LOGCAT_PID}" 2>/dev/null
@@ -171,6 +244,8 @@ trap finish_diagnostics EXIT
 
 echo "=== Emulator startup ==="
 
+capture_host_diagnostics "before-tests"
+
 wait_for_emulator
 
 capture_adb \
@@ -217,6 +292,10 @@ if [[ "${TEST_STATUS}" -ne 0 ]]; then
      [[ "${ADB_STATE}" == "offline" ]]; then
 
     echo "Detected explicit ADB offline failure."
+    echo "Collecting host diagnostics before reconnect."
+
+    capture_host_diagnostics "adb-offline"
+
     echo "One bounded reconnect and retry will be attempted."
 
     adb reconnect offline >/dev/null 2>&1 || true
@@ -235,6 +314,7 @@ if [[ "${TEST_STATUS}" -ne 0 ]]; then
   elif grep -Fq "Broken pipe" "${FIRST_LOG}"; then
     echo "ERROR: Android package installation service failed."
     echo "No retry: this may indicate system_server failure."
+    capture_host_diagnostics "package-service-failure"
   else
     echo "No ADB offline condition detected."
     echo "Not retrying a possible application or assertion failure."
