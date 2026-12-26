@@ -12,10 +12,7 @@ capture_adb() {
   local output_file="$1"
   shift
 
-  if timeout \
-    --signal=TERM \
-    --kill-after=2s \
-    5s \
+  if timeout --signal=TERM --kill-after=2s 10s \
     adb "$@" > "${output_file}" 2>&1; then
     return 0
   else
@@ -57,35 +54,62 @@ wait_for_emulator() {
   return 1
 }
 
-disable_emulator_bluetooth() {
-  echo "=== Isolating Bluetooth on CI emulator ==="
+wait_for_android_framework() {
+  local attempt
+  local boot_state
+  local package_state
+  local package_list
+  local stable_checks=0
+  local report="${DIAG}/android-framework-readiness.txt"
 
-  capture_adb \
-    "${DIAG}/bluetooth-before.txt" \
-    -s "${ANDROID_SERIAL}" shell dumpsys bluetooth_manager
+  echo "=== Checking Android framework readiness ==="
 
-  if timeout \
-    --signal=TERM \
-    --kill-after=2s \
-    10s \
-    adb -s "${ANDROID_SERIAL}" shell svc bluetooth disable \
-    > "${DIAG}/bluetooth-disable-command.txt" 2>&1; then
-    echo "Bluetooth disable command completed."
-  else
-    echo "WARNING: Bluetooth disable command did not complete."
-  fi
+  for attempt in $(seq 1 30); do
+    boot_state="$(
+      timeout 5s adb -s "${ANDROID_SERIAL}" shell \
+        getprop sys.boot_completed 2>/dev/null || true
+    )"
 
-  sleep 5
+    package_state="$(
+      timeout 10s adb -s "${ANDROID_SERIAL}" shell \
+        service check package 2>&1 || true
+    )"
 
-  capture_adb \
-    "${DIAG}/bluetooth-setting-after.txt" \
-    -s "${ANDROID_SERIAL}" shell settings get global bluetooth_on
+    package_list="$(
+      timeout 15s adb -s "${ANDROID_SERIAL}" shell \
+        cmd package list packages 2>&1 || true
+    )"
 
-  capture_adb \
-    "${DIAG}/bluetooth-after.txt" \
-    -s "${ANDROID_SERIAL}" shell dumpsys bluetooth_manager
+    {
+      echo "Attempt: ${attempt}"
+      echo "Boot completed: ${boot_state}"
+      echo "Package service: ${package_state}"
+      echo "Package manager output:"
+      echo "${package_list}"
+      echo "------------------------------"
+    } >> "${report}"
 
-  echo "Bluetooth isolation diagnostics saved."
+    if [[ "${boot_state}" == "1" ]] &&
+       grep -q "Service package: found" <<< "${package_state}" &&
+       grep -q "^package:" <<< "${package_list}"; then
+
+      stable_checks=$((stable_checks + 1))
+      echo "Android package services stable check: ${stable_checks}/3"
+
+      if [[ "${stable_checks}" -ge 3 ]]; then
+        echo "Android framework readiness verified."
+        return 0
+      fi
+    else
+      stable_checks=0
+      echo "Android package services are not stable yet."
+    fi
+
+    sleep 5
+  done
+
+  echo "ERROR: Android package services did not stabilize."
+  return 1
 }
 
 finish_diagnostics() {
@@ -103,6 +127,10 @@ finish_diagnostics() {
   capture_adb \
     "${DIAG}/adb-after-tests.txt" \
     devices -l
+
+  capture_adb \
+    "${DIAG}/package-service-after-tests.txt" \
+    -s "${ANDROID_SERIAL}" shell service check package
 
   capture_adb \
     "${DIAG}/android-logcat-final.txt" \
@@ -153,7 +181,7 @@ capture_adb \
   "${DIAG}/android-build-properties.txt" \
   -s "${ANDROID_SERIAL}" shell getprop ro.build.version.release
 
-disable_emulator_bluetooth
+wait_for_android_framework
 
 echo "=== Starting continuous Android logcat ==="
 
@@ -166,7 +194,8 @@ echo "${LOGCAT_PID}" > "${DIAG}/logcat-pid.txt"
 
 echo "=== START: Sa7bi AI navigation and retired HERO identity smoke test ==="
 echo "Integration test timeout: 20 minutes"
-echo "ADB offline retry limit: one attempt"
+echo "ADB reconnect retry limit: one attempt"
+echo "Bluetooth isolation: disabled"
 
 TEST_STATUS=0
 
@@ -192,16 +221,20 @@ if [[ "${TEST_STATUS}" -ne 0 ]]; then
 
     adb reconnect offline >/dev/null 2>&1 || true
 
-    if wait_for_emulator; then
+    if wait_for_emulator && wait_for_android_framework; then
       if run_navigation_test 2; then
         TEST_STATUS=0
       else
         TEST_STATUS=$?
       fi
     else
-      echo "ERROR: Emulator did not recover after the single reconnect."
+      echo "ERROR: Android services did not recover."
       TEST_STATUS=79
     fi
+
+  elif grep -Fq "Broken pipe" "${FIRST_LOG}"; then
+    echo "ERROR: Android package installation service failed."
+    echo "No retry: this may indicate system_server failure."
   else
     echo "No ADB offline condition detected."
     echo "Not retrying a possible application or assertion failure."
