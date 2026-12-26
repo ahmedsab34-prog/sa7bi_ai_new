@@ -111,6 +111,34 @@ finish_diagnostics() {
   echo "=== Diagnostics collection finished ==="
 }
 
+run_navigation_test() {
+  local attempt="$1"
+  local log_file="${DIAG}/flutter-test-navigation-attempt-${attempt}.txt"
+  local status=0
+
+  echo "=== Navigation smoke test attempt ${attempt} ==="
+
+  set +e
+
+  timeout \
+    --signal=TERM \
+    --kill-after=15s \
+    20m \
+    bash -o pipefail -c '
+      flutter test \
+        integration_test/sa7bi_app_smoke_test.dart \
+        --no-pub \
+        -d "${ANDROID_SERIAL}" \
+        --reporter expanded
+    ' 2>&1 | tee "${log_file}"
+
+  status=${PIPESTATUS[0]}
+
+  set -e
+
+  return "${status}"
+}
+
 trap finish_diagnostics EXIT
 
 echo "=== Emulator startup ==="
@@ -136,34 +164,55 @@ LOGCAT_PID=$!
 
 echo "${LOGCAT_PID}" > "${DIAG}/logcat-pid.txt"
 
-echo "=== START: Sa7bi AI navigation and official HERO identity smoke test ==="
+echo "=== START: Sa7bi AI navigation and retired HERO identity smoke test ==="
 echo "Integration test timeout: 20 minutes"
+echo "ADB offline retry limit: one attempt"
 
 TEST_STATUS=0
 
-set +e
+if run_navigation_test 1; then
+  TEST_STATUS=0
+else
+  TEST_STATUS=$?
+fi
 
-timeout \
-  --signal=TERM \
-  --kill-after=15s \
-  20m \
-  bash -o pipefail -c '
-    flutter test \
-      integration_test/sa7bi_app_smoke_test.dart \
-      --no-pub \
-      -d "${ANDROID_SERIAL}" \
-      --reporter expanded
-  ' 2>&1 | tee "${DIAG}/flutter-test-navigation.txt"
+if [[ "${TEST_STATUS}" -ne 0 ]]; then
+  FIRST_LOG="${DIAG}/flutter-test-navigation-attempt-1.txt"
 
-TEST_STATUS=${PIPESTATUS[0]}
+  ADB_STATE="$(
+    timeout 5s adb -s "${ANDROID_SERIAL}" get-state 2>/dev/null \
+      || true
+  )"
 
-set -e
+  if grep -Fq "adb: device offline" "${FIRST_LOG}" ||
+     [[ "${ADB_STATE}" == "offline" ]]; then
+
+    echo "Detected explicit ADB offline failure."
+    echo "One bounded reconnect and retry will be attempted."
+
+    adb reconnect offline >/dev/null 2>&1 || true
+
+    if wait_for_emulator; then
+      if run_navigation_test 2; then
+        TEST_STATUS=0
+      else
+        TEST_STATUS=$?
+      fi
+    else
+      echo "ERROR: Emulator did not recover after the single reconnect."
+      TEST_STATUS=79
+    fi
+  else
+    echo "No ADB offline condition detected."
+    echo "Not retrying a possible application or assertion failure."
+  fi
+fi
 
 {
   if [[ "${TEST_STATUS}" -eq 0 ]]; then
-    echo "PASS: Navigation and HERO identity smoke test."
+    echo "PASS: Navigation and Khalasana identity smoke test."
   else
-    echo "FAIL: Navigation and HERO identity smoke test."
+    echo "FAIL: Navigation and Khalasana identity smoke test."
     echo "Exit status: ${TEST_STATUS}"
 
     if [[ "${TEST_STATUS}" -eq 124 ]]; then
@@ -178,4 +227,4 @@ if [[ "${TEST_STATUS}" -ne 0 ]]; then
   exit "${TEST_STATUS}"
 fi
 
-echo "Android navigation and official HERO identity smoke test passed."
+echo "Android navigation and Khalasana identity smoke test passed."
