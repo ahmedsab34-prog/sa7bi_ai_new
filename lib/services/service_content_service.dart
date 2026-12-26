@@ -7,6 +7,7 @@ import '../config/app_config.dart';
 import '../config/service_keys.dart';
 import '../models/ai_service_models.dart';
 import 'ai_news_service.dart';
+import 'news_freshness_policy.dart';
 import 'sa7bi_network_client.dart';
 
 class ServiceContentItem {
@@ -73,8 +74,17 @@ class ServiceContentService {
   static const Duration _requestTimeout =
       Duration(seconds: 35);
 
+  static const Duration _podcastMaximumAge =
+      Duration(days: 365);
+
   static const String _cachePrefix =
       'sa7bi_service_content_v1_';
+
+  static const Set<String> _newsServiceKeys = {
+    ServiceKeys.sportsNews,
+    ServiceKeys.entertainment,
+    ServiceKeys.technology,
+  };
 
   static bool hasLiveSource(String serviceKey) {
     return <String>{
@@ -84,6 +94,53 @@ class ServiceContentService {
       ServiceKeys.worship,
       ServiceKeys.podcasts,
     }.contains(serviceKey);
+  }
+
+  /// تطبيق سياسة الحداثة على المحتوى المحفوظ محليًا أيضًا.
+  ///
+  /// الأخبار: آخر سبعة أيام فقط.
+  /// البودكاست: آخر 365 يومًا فقط.
+  /// القرآن والحديث والتفسير: لا نرفضها لمجرد عدم وجود تاريخ نشر.
+  ///
+  /// [now] موجود لتسهيل الاختبارات دون الاعتماد على ساعة الجهاز.
+  static List<ServiceContentItem> filterCachedItems(
+    String serviceKey,
+    List<ServiceContentItem> items, {
+    DateTime? now,
+  }) {
+    final currentTime = (now ?? DateTime.now()).toUtc();
+
+    final validItems = items.where((item) {
+      if (item.title.trim().isEmpty) {
+        return false;
+      }
+
+      if (_newsServiceKeys.contains(serviceKey)) {
+        return NewsFreshnessPolicy.isFresh(
+          item.publishedAt,
+          now: currentTime,
+        );
+      }
+
+      if (serviceKey == ServiceKeys.podcasts) {
+        final published = parseDate(item.publishedAt);
+
+        if (published == null) {
+          return false;
+        }
+
+        final age = currentTime.difference(
+          published.toUtc(),
+        );
+
+        return !age.isNegative &&
+            age <= _podcastMaximumAge;
+      }
+
+      return true;
+    });
+
+    return validItems.toList(growable: false);
   }
 
   static Future<List<ServiceContentItem>> fetch(
@@ -365,7 +422,7 @@ class ServiceContentService {
     }
 
     final now = DateTime.now().toUtc();
-    final cutoff = now.subtract(const Duration(days: 365));
+    final cutoff = now.subtract(_podcastMaximumAge);
 
     final podcastTitle = (
       selectedPodcast['title'] ??
@@ -501,15 +558,19 @@ class ServiceContentService {
         return <ServiceContentItem>[];
       }
 
-      return decoded
+      final cachedItems = decoded
           .whereType<Map>()
           .map(
             (item) => ServiceContentItem.fromJson(
               Map<String, dynamic>.from(item),
             ),
           )
-          .where((item) => item.title.trim().isNotEmpty)
           .toList(growable: false);
+
+      return filterCachedItems(
+        serviceKey,
+        cachedItems,
+      );
     } catch (_) {
       return <ServiceContentItem>[];
     }
