@@ -1,4 +1,3 @@
-
 name: Sa7bi AI - Single Source Build and Verification
 
 run-name: Sa7bi AI Build - ${{ github.sha }}
@@ -74,7 +73,7 @@ jobs:
     name: Test and build APK from exact source
     needs: verify-source
     if: ${{ needs.verify-source.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
 
     env:
@@ -252,6 +251,8 @@ jobs:
           # CPU virtualization must use KVM.
           emulator-options: >-
             -no-window
+            -verbose
+            -show-kernel
             -gpu swiftshader
             -no-snapshot
             -noaudio
