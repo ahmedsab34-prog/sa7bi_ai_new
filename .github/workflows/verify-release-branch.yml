@@ -227,6 +227,34 @@ jobs:
           flutter test --no-pub --reporter expanded \
             2>&1 | tee flutter-test-report.txt
 
+      # Install native Android toolchains before starting QEMU.
+      # The previous run installed NDK/CMake while the emulator was active.
+      - name: Preinstall Android native build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SDKMANAGER="$(find "${ANDROID_HOME}/cmdline-tools" -type f -name sdkmanager -perm -u+x -print -quit)"
+          if [[ -z "${SDKMANAGER}" ]]; then
+            echo "::error::Android SDK manager was not found."
+            exit 1
+          fi
+
+          "${SDKMANAGER}" --install "ndk;28.2.13676358" "cmake;3.22.1"
+
+          test -d "${ANDROID_HOME}/ndk/28.2.13676358"
+          test -d "${ANDROID_HOME}/cmake/3.22.1"
+
+      # Warm the Gradle/Flutter debug build cache before QEMU starts.
+      - name: Prebuild debug APK before emulator startup
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          flutter build apk --debug --no-pub
+
+          test -s build/app/outputs/flutter-apk/app-debug.apk
+
       - name: Run Android navigation and Khalasana identity smoke test
         uses: reactivecircus/android-emulator-runner@v2.35.0
         with:
