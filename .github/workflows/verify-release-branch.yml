@@ -261,7 +261,6 @@ jobs:
             -camera-front none
 
           script: |
-            set -euo pipefail
             bash .github/scripts/android-ui-smoke.sh
 
       - name: Upload Android smoke diagnostics after failure
