@@ -3,6 +3,7 @@ import 'dart:io';
 
 import '../config/app_config.dart';
 import '../models/ai_service_models.dart';
+import 'news_freshness_policy.dart';
 import 'sa7bi_network_client.dart';
 
 /// خدمة الأخبار المجانية المستقلة عن مزودي الذكاء الاصطناعي.
@@ -10,6 +11,10 @@ import 'sa7bi_network_client.dart';
 /// التحديث الإجباري يرسل طلبًا جديدًا بدون الاعتماد على نسخة مخزنة.
 /// أخطاء الخادم والشبكة لا تتحول إلى قائمة فارغة بصمت؛ يتم تمريرها
 /// للشاشة حتى تعرض سبب المشكلة مع الاحتفاظ بآخر أخبار محفوظة.
+///
+/// سياسة الحداثة:
+/// لا يُسمح بمرور خبر أقدم من سبعة أيام أو بلا تاريخ صالح
+/// من هذه الخدمة إلى واجهات التطبيق.
 class AiNewsService {
   AiNewsService._();
 
@@ -46,13 +51,17 @@ class AiNewsService {
 
     if (normalizedCategory != null && normalizedCategory.isNotEmpty) {
       if (!supportedCategories.contains(normalizedCategory)) {
-        throw const NewsServiceException('تصنيف الأخبار المطلوب غير مدعوم.');
+        throw const NewsServiceException(
+          'تصنيف الأخبار المطلوب غير مدعوم.',
+        );
       }
+
       query['category'] = normalizedCategory;
     }
 
     if (forceRefresh) {
-      query['refresh'] = DateTime.now().microsecondsSinceEpoch.toString();
+      query['refresh'] =
+          DateTime.now().microsecondsSinceEpoch.toString();
     }
 
     final uri = baseUri.replace(
@@ -71,8 +80,10 @@ class AiNewsService {
         .timeout(timeout);
 
     Map<String, dynamic>? decoded;
+
     try {
       final value = jsonDecode(response.body);
+
       if (value is Map) {
         decoded = Map<String, dynamic>.from(value);
       }
@@ -113,19 +124,24 @@ class AiNewsService {
       if (raw is! Map) continue;
 
       final title = raw['title']?.toString().trim() ?? '';
-      final rawLink = (raw['link'] ?? raw['url'])?.toString().trim() ?? '';
+      final rawLink =
+          (raw['link'] ?? raw['url'])?.toString().trim() ?? '';
+
       if (title.isEmpty || rawLink.isEmpty) continue;
 
       final canonicalLink = canonicalizeNewsLink(rawLink);
+
       if (canonicalLink.isEmpty) continue;
 
       final source = raw['source']?.toString().trim() ?? '';
+
       final image = (
         raw['imageUrl'] ??
         raw['image'] ??
         raw['thumbnail'] ??
         ''
       ).toString().trim();
+
       final publishedAt = (
         raw['pubDate'] ??
         raw['publishedAt'] ??
@@ -134,6 +150,12 @@ class AiNewsService {
         raw['date'] ??
         ''
       ).toString().trim();
+
+      // الحماية الأساسية:
+      // لا نمرر خبرًا قديمًا أو بلا تاريخ أو بتاريخ مستقبلي.
+      if (!NewsFreshnessPolicy.isFresh(publishedAt)) {
+        continue;
+      }
 
       parsedItems.add(
         NewsItem(
@@ -147,10 +169,18 @@ class AiNewsService {
       );
     }
 
-    return normalizeAndSortNews(
+    final result = normalizeAndSortNews(
       parsedItems,
       maximumItems: AppConfig.maximumNewsItems,
     );
+
+    if (result.isEmpty && rawItems.isNotEmpty) {
+      // لا نعرض أخبارًا قديمة لمجرد أن المصدر أعاد بيانات.
+      // الشاشة تستطيع إظهار حالة عدم وجود أخبار حديثة.
+      return <NewsItem>[];
+    }
+
+    return result;
   }
 
   static String _readServerMessage(
@@ -159,21 +189,28 @@ class AiNewsService {
   ) {
     final code = data?['error']?.toString().trim() ?? '';
     final mapped = _serverMessages[code];
+
     if (mapped != null) return mapped;
 
     final message = data?['message']?.toString().trim() ?? '';
+
     if (message.isNotEmpty) return message;
 
     if (statusCode == 429) {
       return 'مصادر الأخبار مشغولة حاليًا. جرّب التحديث بعد قليل.';
     }
+
     if (statusCode >= 500) {
       return 'خدمة الأخبار غير متاحة مؤقتًا (HTTP $statusCode).';
     }
+
     return 'تعذر تحميل الأخبار (HTTP $statusCode).';
   }
 
   /// إزالة التكرار وترتيب أحدث الأخبار أولًا.
+  ///
+  /// هذه الدالة مستقلة عن سياسة الحداثة حتى تظل صالحة
+  /// لاختبارات ترتيب الأخبار والبيانات التجريبية.
   static List<NewsItem> normalizeAndSortNews(
     List<NewsItem> input, {
     int maximumItems = AppConfig.maximumNewsItems,
@@ -190,10 +227,14 @@ class AiNewsService {
       final item = input[index];
       final title = item.title.trim();
       final link = canonicalizeNewsLink(item.link);
+
       if (title.isEmpty || link.isEmpty) continue;
 
       final titleKey = normalizeNewsTitle(title);
-      if (titleKey.isEmpty || seenLinks.contains(link) || seenTitles.contains(titleKey)) {
+
+      if (titleKey.isEmpty ||
+          seenLinks.contains(link) ||
+          seenTitles.contains(titleKey)) {
         continue;
       }
 
@@ -204,7 +245,9 @@ class AiNewsService {
         _RankedNews(
           item: NewsItem(
             title: title,
-            source: item.source.trim().isEmpty ? 'الأخبار' : item.source.trim(),
+            source: item.source.trim().isEmpty
+                ? 'الأخبار'
+                : item.source.trim(),
             link: link,
             imageUrl: item.imageUrl.trim(),
             description: item.description.trim(),
@@ -219,12 +262,16 @@ class AiNewsService {
     ranked.sort((a, b) {
       final dateA = a.publishedAt;
       final dateB = b.publishedAt;
+
       if (dateA == null && dateB != null) return 1;
       if (dateA != null && dateB == null) return -1;
+
       if (dateA != null && dateB != null) {
         final newestFirst = dateB.compareTo(dateA);
+
         if (newestFirst != 0) return newestFirst;
       }
+
       return a.originalIndex.compareTo(b.originalIndex);
     });
 
@@ -236,27 +283,33 @@ class AiNewsService {
 
   static String normalizeNewsTitle(String value) {
     var result = value.trim().toLowerCase();
+
     result = result.replaceAll(
       RegExp(r'[\u064B-\u065F\u0670\u0640]'),
       '',
     );
+
     result = result
         .replaceAll(RegExp(r'[أإآٱ]'), 'ا')
         .replaceAll('ى', 'ي')
         .replaceAll('ة', 'ه');
+
     result = result.replaceAll(
       RegExp(r'[^\u0600-\u06FFa-zA-Z0-9\s]'),
       ' ',
     );
+
     return result.replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
   /// توحيد الرابط مع الإبقاء على معاملات البحث المهمة وإزالة التتبع.
   static String canonicalizeNewsLink(String value) {
     final raw = value.trim();
+
     if (raw.isEmpty) return '';
 
     final uri = Uri.tryParse(raw);
+
     if (uri == null ||
         !uri.hasAuthority ||
         (uri.scheme != 'https' && uri.scheme != 'http') ||
@@ -279,15 +332,20 @@ class AiNewsService {
     };
 
     final keptParameters = <String, List<String>>{};
+
     for (final entry in uri.queryParametersAll.entries) {
       final lowerKey = entry.key.toLowerCase();
-      if (lowerKey.startsWith('utm_') || trackingParameters.contains(lowerKey)) {
+
+      if (lowerKey.startsWith('utm_') ||
+          trackingParameters.contains(lowerKey)) {
         continue;
       }
+
       keptParameters[entry.key] = List<String>.from(entry.value);
     }
 
     final originalPath = uri.path;
+
     final cleanedPath = originalPath.length > 1
         ? originalPath.replaceFirst(RegExp(r'/+$'), '')
         : originalPath;
@@ -298,7 +356,8 @@ class AiNewsService {
       host: uri.host,
       port: uri.hasPort ? uri.port : null,
       path: cleanedPath,
-      queryParameters: keptParameters.isEmpty ? null : keptParameters,
+      queryParameters:
+          keptParameters.isEmpty ? null : keptParameters,
     );
 
     return normalizedUri.toString();
@@ -307,9 +366,11 @@ class AiNewsService {
   /// قراءة تاريخ ISO أو تاريخ RSS الشائع.
   static DateTime? parseNewsDate(String value) {
     final clean = value.trim();
+
     if (clean.isEmpty) return null;
 
     final isoDate = DateTime.tryParse(clean);
+
     if (isoDate != null) return isoDate.toUtc();
 
     try {
