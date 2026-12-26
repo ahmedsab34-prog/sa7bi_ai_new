@@ -275,13 +275,15 @@ jobs:
           # Do not disable Linux hardware acceleration.
           disable-linux-hw-accel: false
 
-          # Graphics rendering remains on SwiftShader.
-          # CPU virtualization must use KVM.
+          # Use the indirect SwiftShader renderer and disable Vulkan.
+          # This avoids the legacy SwiftShader/Vulkan graphics path
+          # implicated by the QEMU SIGSEGV in the previous smoke run.
           emulator-options: >-
             -no-window
             -verbose
             -show-kernel
-            -gpu swiftshader
+            -gpu swiftshader_indirect
+            -feature -Vulkan
             -no-snapshot
             -noaudio
             -no-boot-anim
