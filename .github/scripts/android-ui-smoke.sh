@@ -5,6 +5,7 @@ set -Eeuo pipefail
 DIAG="build/android-ui-smoke"
 ANDROID_SERIAL="${ANDROID_SERIAL:-emulator-5554}"
 LOGCAT_PID=""
+QEMU_MONITOR_PID=""
 
 mkdir -p "${DIAG}"
 
@@ -98,6 +99,112 @@ capture_host_diagnostics() {
   echo "Host diagnostics saved: ${report}"
 }
 
+start_qemu_monitor() {
+  local report="${DIAG}/qemu-runtime-monitor.txt"
+
+  (
+    while true; do
+      local pids
+      pids="$(pgrep -f '[q]emu-system-x86_64-headless' || true)"
+
+      {
+        echo "Timestamp: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+        if [[ -z "${pids}" ]]; then
+          echo "QEMU_PROCESS_STATE=NOT_FOUND"
+          break
+        fi
+
+        while IFS= read -r pid; do
+          [[ -n "${pid}" && -r "/proc/${pid}/status" ]] || continue
+
+          echo "QEMU_PID=${pid}"
+
+          grep -E '^(Name|State|VmPeak|VmSize|VmRSS|Threads):' \
+            "/proc/${pid}/status" || true
+
+          echo "QEMU_STAT=$(cat "/proc/${pid}/stat" 2>/dev/null || true)"
+
+          if [[ -r "/proc/${pid}/cgroup" ]]; then
+            while IFS=: read -r hierarchy controllers group; do
+              if [[ "${hierarchy}" == "0" ]]; then
+                local cg="/sys/fs/cgroup${group}"
+
+                for metric in memory.current memory.max memory.events; do
+                  if [[ -r "${cg}/${metric}" ]]; then
+                    echo "CGROUP_${metric}:"
+                    cat "${cg}/${metric}"
+                  fi
+                done
+              fi
+            done < "/proc/${pid}/cgroup"
+          fi
+        done <<< "${pids}"
+
+        echo "----------------------------------------"
+      } >> "${report}" 2>&1
+
+      sleep 2
+    done
+  ) &
+
+  QEMU_MONITOR_PID=$!
+  echo "${QEMU_MONITOR_PID}" > "${DIAG}/qemu-monitor-pid.txt"
+}
+
+capture_qemu_crash_artifacts() {
+  local destination="${DIAG}/qemu-crash-artifacts"
+  local database
+
+  mkdir -p "${destination}"
+
+  {
+    echo "Timestamp:"
+    date -u
+
+    echo
+    echo "=== Android runner temporary directory ==="
+    find /tmp/android-runner -maxdepth 5 -type f \
+      -printf '%p %s bytes\n' 2>&1 | head -n 300 || true
+
+    echo
+    echo "=== Recent host coredumps ==="
+
+    if command -v coredumpctl >/dev/null 2>&1; then
+      sudo coredumpctl --no-pager list \
+        --since "15 minutes ago" 2>&1 | tail -n 100 || true
+    else
+      echo "coredumpctl is unavailable."
+    fi
+
+    echo
+    echo "=== Kernel crash and OOM indicators ==="
+
+    sudo dmesg -T 2>&1 \
+      | grep -Ei 'qemu|emulator|oom|out of memory|killed process|segfault|general protection|kvm' \
+      | tail -n 160 || true
+
+  } > "${destination}/host-crash-index.txt" 2>&1
+
+  for database in /tmp/android-runner/emu-crash-*.db; do
+    [[ -d "${database}" ]] || continue
+
+    mkdir -p "${destination}/$(basename "${database}")"
+
+    find "${database}" -type f -size -25M -print0 2>/dev/null |
+      while IFS= read -r -d '' file; do
+        relative="${file#"${database}/"}"
+
+        mkdir -p \
+          "${destination}/$(basename "${database}")/$(dirname "${relative}")"
+
+        cp -f "${file}" \
+          "${destination}/$(basename "${database}")/${relative}" \
+          2>/dev/null || true
+      done
+  done
+}
+
 wait_for_emulator() {
   local attempt
   local state
@@ -189,7 +296,14 @@ finish_diagnostics() {
 
   echo "=== Collecting bounded Android diagnostics ==="
 
+  if [[ -n "${QEMU_MONITOR_PID}" ]] &&
+     kill -0 "${QEMU_MONITOR_PID}" 2>/dev/null; then
+    kill "${QEMU_MONITOR_PID}" 2>/dev/null
+    wait "${QEMU_MONITOR_PID}" 2>/dev/null
+  fi
+
   capture_host_diagnostics "final"
+  capture_qemu_crash_artifacts
 
   if [[ -n "${LOGCAT_PID}" ]] &&
      kill -0 "${LOGCAT_PID}" 2>/dev/null; then
@@ -245,6 +359,7 @@ trap finish_diagnostics EXIT
 echo "=== Emulator startup ==="
 
 capture_host_diagnostics "before-tests"
+start_qemu_monitor
 
 wait_for_emulator
 
