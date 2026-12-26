@@ -1,4 +1,3 @@
-
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -43,7 +42,9 @@ class CategoriesScreen extends StatelessWidget {
                   return Padding(
                     padding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
                     child: GridView.builder(
-                      physics: const NeverScrollableScrollPhysics(),
+                      physics: const AlwaysScrollableScrollPhysics(
+                        parent: BouncingScrollPhysics(),
+                      ),
                       padding: EdgeInsets.zero,
                       itemCount: sa7biServices.length,
                       gridDelegate:
