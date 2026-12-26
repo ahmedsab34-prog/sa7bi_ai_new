@@ -5,6 +5,7 @@ import 'chat_screen.dart';
 import 'config/service_keys.dart';
 import 'service_config.dart';
 import 'services/service_content_service.dart';
+import 'widgets/merchant_location_preferences.dart';
 
 class ServiceDetailScreen extends StatefulWidget {
   final Sa7biService service;
@@ -716,18 +717,14 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
 
     return Column(
       children: [
-        _buildNotice(
-          icon: Icons.location_on_outlined,
-          text:
-              'اختيار المحافظة والمدينة والحي وربط GPS الاختياري '
-              'سيتم استكماله مع مصدر عروض موثوق. لا يتم طلب موقعك تلقائيًا.',
-        ),
-        const SizedBox(height: 8),
+        const MerchantLocationPreferences(),
+        const SizedBox(height: 10),
         _buildNotice(
           icon: Icons.verified_outlined,
           text:
               'لا توجد حاليًا قاعدة بيانات عروض وأسعار محلية موصولة. '
-              'لن نعرض سعرًا أو خصمًا غير متحقق.',
+              'لن نعرض سعرًا أو خصمًا غير متحقق. اختيار المنطقة يُحفظ '
+              'فقط، ولا يعني توفر عروض في منطقتك حتى يتم ربط مصدر موثوق.',
         ),
       ],
     );
