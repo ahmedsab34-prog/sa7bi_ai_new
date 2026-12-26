@@ -1,4 +1,3 @@
-
 name: Sa7bi AI - Single Source Build and Verification
 
 run-name: Sa7bi AI Build - ${{ github.sha }}
@@ -185,7 +184,7 @@ jobs:
           flutter test --no-pub --reporter expanded \
             2>&1 | tee flutter-test-report.txt
 
-      - name: Run Android navigation and official HERO smoke test
+      - name: Run Android navigation and Khalasana identity smoke test
         uses: reactivecircus/android-emulator-runner@v2.35.0
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
@@ -194,18 +193,26 @@ jobs:
           target: default
           arch: x86_64
           profile: pixel_2
-          cores: 4
-          ram-size: 4096M
-          heap-size: 1024M
+
+          # Lower emulator resource usage on GitHub-hosted runners.
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+
           emulator-boot-timeout: 1200
           disable-animations: true
+          disable-spellchecker: true
+
+          # Use current SwiftShader mode and force a clean cold boot.
           emulator-options: >-
             -no-window
-            -gpu swiftshader_indirect
+            -gpu swiftshader
+            -no-snapshot
             -noaudio
             -no-boot-anim
             -camera-back none
             -camera-front none
+
           script: |
             set -euo pipefail
             bash .github/scripts/android-ui-smoke.sh
@@ -459,7 +466,7 @@ jobs:
             echo "- Backend tests: PASS"
             echo "- Primary Worker dry-run: PASS"
             echo "- Fallback Worker dry-run: PASS"
-            echo "- Android navigation/HERO smoke test: PASS"
+            echo "- Android navigation/Khalasana identity smoke test: PASS"
             echo "- Flutter analysis and tests: PASS"
             echo "- APK signature and checksum: PASS"
             echo
