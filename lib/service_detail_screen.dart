@@ -316,11 +316,38 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
 
   void _openChat({
     ServiceContentItem? item,
+    String? topic,
   }) {
     final contextParts = <String>[
       widget.service.aiRole,
       'القسم الحالي: $_title.',
     ];
+
+    if (topic != null && topic.trim().isNotEmpty) {
+      contextParts.add(
+        'الموضوع الذي اختاره المستخدم: ${topic.trim()}. '
+        'ابدأ بمساعدة عملية ومباشرة مرتبطة بهذا الموضوع، '
+        'واطلب توضيحًا واحدًا فقط إذا كانت هناك معلومة أساسية ناقصة.',
+      );
+
+      if (!_hasLiveSource) {
+        contextParts.add(
+          'لا يوجد حاليًا مصدر بيانات مباشر موصول لهذا القسم. '
+          'قدّم شرحًا وإرشادات عامة فقط، ولا تعرض أخبارًا أو أسعارًا '
+          'أو عروضًا أو فرصًا حالية على أنها مؤكدة. '
+          'إذا طلب المستخدم معلومة حديثة، وضّح حاجتك إلى مصدر موثوق أو رابط للتحقق.',
+        );
+      }
+    }
+
+    if (widget.service.serviceKey == ServiceKeys.merchant) {
+      contextParts.add(
+        'لا توجد قاعدة عروض وأسعار محلية موثقة موصولة حاليًا. '
+        'لا تخترع متجرًا أو خصمًا أو سعرًا أو توافر منتج. '
+        'ساعد المستخدم في تحديد احتياجه ومقارنة المواصفات، '
+        'واطلب رابط العرض للتحقق منه.',
+      );
+    }
 
     if (item != null) {
       contextParts.add(
@@ -440,38 +467,53 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
         ),
         const SizedBox(height: 12),
         ..._topics.map(
-          (topic) => Container(
-            margin: const EdgeInsets.only(bottom: 9),
-            padding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 14,
-            ),
-            decoration: BoxDecoration(
-              color: _surface,
+          (topic) => Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () => _openChat(topic: topic),
               borderRadius: BorderRadius.circular(15),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.07),
-              ),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.check_circle_outline_rounded,
-                  color: widget.service.color,
-                  size: 21,
+              splashColor: widget.service.color.withValues(alpha: 0.12),
+              highlightColor: widget.service.color.withValues(alpha: 0.06),
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 9),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 14,
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    topic,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 13,
-                      height: 1.5,
-                    ),
+                decoration: BoxDecoration(
+                  color: _surface,
+                  borderRadius: BorderRadius.circular(15),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.07),
                   ),
                 ),
-              ],
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.chat_bubble_outline_rounded,
+                      color: widget.service.color,
+                      size: 21,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        topic,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          height: 1.5,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(
+                      Icons.arrow_back_ios_new_rounded,
+                      color: Colors.white.withValues(alpha: 0.55),
+                      size: 14,
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
