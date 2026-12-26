@@ -68,7 +68,8 @@ void main() {
 
         expect(find.text('ملصق سابق غير متاح'), findsOneWidget);
         expect(find.byType(Image), findsNothing);
-        expect(find.byType(AnimatedBuilder), findsNothing);
+        expect(find.textContaining('HERO'), findsNothing);
+        expect(find.textContaining('صاحبي HERO'), findsNothing);
       },
     );
 
