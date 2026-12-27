@@ -1,4 +1,3 @@
-
 import 'dart:async';
 import 'dart:io';
 
@@ -41,7 +40,7 @@ class Sa7biNetworkClient {
 
   static http.Client get client {
     if (_client == null) {
-      _client = _createClient();
+      _client = _createClient(updateTransportState: true);
       _initialized = true;
       _logInitialization();
     }
@@ -60,9 +59,12 @@ class Sa7biNetworkClient {
   static bool get isInitialized => _initialized;
 
   /// عميل مستقل لكل Zone.
+  /// لا يغيّر هوية النقل الخاصة بالعميل الدائم.
   static http.Client factory() => _createClient();
 
-  static http.Client _createClient() {
+  static http.Client _createClient({
+    bool updateTransportState = false,
+  }) {
     http.Client? primary;
     http.Client? fallback;
 
@@ -80,7 +82,10 @@ class Sa7biNetworkClient {
             closeEngine: true,
           );
 
-          _usingCronet = true;
+          if (updateTransportState) {
+            _usingCronet = true;
+          }
+
           fallback = _createIoClient();
 
           return _Sa7biFailoverClient(
@@ -88,7 +93,9 @@ class Sa7biNetworkClient {
             fallback: fallback,
           );
         } catch (_) {
-          _usingCronet = false;
+          if (updateTransportState) {
+            _usingCronet = false;
+          }
 
           try {
             primary?.close();
@@ -101,6 +108,10 @@ class Sa7biNetworkClient {
           primary = null;
           fallback = null;
         }
+      }
+
+      if (updateTransportState) {
+        _usingCronet = false;
       }
 
       primary = _createIoClient();
@@ -148,6 +159,7 @@ class Sa7biNetworkClient {
 
     _client = null;
     _initialized = false;
+    _usingCronet = false;
 
     try {
       previous?.close();
@@ -195,6 +207,14 @@ class _Sa7biFailoverClient extends http.BaseClient {
     // نقرأ جسم الطلب مرة واحدة لإنشاء طلب مستقل لكل محاولة.
     final bodyBytes = await original.finalize().toBytes();
 
+    // قد يُغلق العميل أثناء قراءة جسم الطلب.
+    if (_closed) {
+      throw http.ClientException(
+        'Network client is closed.',
+        original.url,
+      );
+    }
+
     if (canFallbackGet) {
       Object? lastError;
 
@@ -231,6 +251,13 @@ class _Sa7biFailoverClient extends http.BaseClient {
           : Sa7biNetworkClient.maximumAttempts;
 
       for (var attempt = 1; attempt <= attempts; attempt++) {
+        if (_closed) {
+          throw http.ClientException(
+            'Network client is closed.',
+            original.url,
+          );
+        }
+
         try {
           final request = _cloneRequest(
             original,
@@ -272,6 +299,13 @@ class _Sa7biFailoverClient extends http.BaseClient {
           await Future<void>.delayed(
             Sa7biNetworkClient.retryDelay,
           );
+
+          if (_closed) {
+            throw http.ClientException(
+              'Network client is closed.',
+              original.url,
+            );
+          }
         }
       }
 
@@ -304,6 +338,13 @@ class _Sa7biFailoverClient extends http.BaseClient {
           original.url,
         );
       }
+    }
+
+    if (_closed) {
+      throw http.ClientException(
+        'Network client is closed.',
+        original.url,
+      );
     }
 
     try {
