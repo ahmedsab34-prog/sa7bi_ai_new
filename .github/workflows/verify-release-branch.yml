@@ -272,17 +272,17 @@ jobs:
           disable-animations: true
           disable-spellchecker: true
 
-          # Do not disable Linux hardware acceleration.
+          # Keep Linux hardware acceleration (KVM) enabled.
           disable-linux-hw-accel: false
 
-          # Use the indirect SwiftShader renderer and disable Vulkan.
-          # This avoids the legacy SwiftShader/Vulkan graphics path
-          # implicated by the QEMU SIGSEGV in the previous smoke run.
+          # Use the current supported software graphics renderer.
+          # swiftshader_indirect is deprecated in current emulator releases.
+          # This changes graphics rendering only; KVM CPU acceleration stays enabled.
           emulator-options: >-
             -no-window
             -verbose
             -show-kernel
-            -gpu swiftshader_indirect
+            -gpu software
             -feature -Vulkan
             -no-snapshot
             -noaudio
