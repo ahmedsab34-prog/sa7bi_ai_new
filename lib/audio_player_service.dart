@@ -33,6 +33,7 @@ class Sa7biAudioHandler extends BaseAudioHandler
 
   bool _initialized = false;
   bool _disposed = false;
+  bool _disposing = false;
 
   Future<void> _operationTail = Future<void>.value();
 
@@ -49,7 +50,19 @@ class Sa7biAudioHandler extends BaseAudioHandler
   bool _resumeAfterMicrophone = false;
 
   Sa7biAudioHandler() {
-    _initializationFuture = _initialize();
+    // نبدأ التهيئة المشتركة؛ وأي فشل سيُتاح للمحاولة التالية
+    // إعادة التهيئة بدل الاحتفاظ بـ Future فاشلة للأبد.
+    unawaited(
+      _beginInitialization().then<void>(
+        (_) {},
+        onError: (Object error, StackTrace stackTrace) {
+          debugPrint(
+            'Initial audio setup failed: $error',
+          );
+          debugPrintStack(stackTrace: stackTrace);
+        },
+      ),
+    );
   }
 
   // ============================================================
@@ -77,22 +90,107 @@ class Sa7biAudioHandler extends BaseAudioHandler
   // INITIALIZATION
   // ============================================================
 
+  Future<void> _beginInitialization() {
+    if (_disposed || _disposing) {
+      return Future<void>.error(
+        StateError('Audio handler has been disposed'),
+      );
+    }
+
+    if (_initialized) {
+      return Future<void>.value();
+    }
+
+    // كل المستدعين أثناء التهيئة ينتظرون نفس العملية.
+    final pending = _initializationFuture;
+    if (pending != null) {
+      return pending;
+    }
+
+    final future = _initialize();
+    _initializationFuture = future;
+
+    // عند الفشل نسمح بمحاولة جديدة لاحقًا.
+    // لا نغيّر Future أحدث بدأت بعد هذه المحاولة.
+    unawaited(
+      future.then<void>(
+        (_) {},
+        onError: (Object error, StackTrace stackTrace) {
+          if (identical(_initializationFuture, future)) {
+            _initializationFuture = null;
+          }
+        },
+      ),
+    );
+
+    return future;
+  }
+
+  Future<void> _cancelInitializationSubscriptions() async {
+    final subscriptions = <StreamSubscription<dynamic>?>[
+      _playerStateSubscription,
+      _positionSubscription,
+      _durationSubscription,
+      _processingSubscription,
+      _sequenceSubscription,
+      _interruptionSubscription,
+    ];
+
+    // تصفير المراجع أولًا يمنع إعادة إلغاء الاشتراك نفسه
+    // إذا تداخل التنظيف مع disposeHandler.
+    _playerStateSubscription = null;
+    _positionSubscription = null;
+    _durationSubscription = null;
+    _processingSubscription = null;
+    _sequenceSubscription = null;
+    _interruptionSubscription = null;
+
+    for (final subscription in subscriptions) {
+      if (subscription == null) continue;
+
+      try {
+        await subscription.cancel();
+      } catch (error, stackTrace) {
+        debugPrint(
+          'Audio subscription cancellation failed: $error',
+        );
+        debugPrintStack(stackTrace: stackTrace);
+      }
+    }
+  }
+
   Future<void> _initialize() async {
-    if (_initialized || _disposed) {
-      return;
+    if (_initialized) return;
+
+    if (_disposed || _disposing) {
+      throw StateError('Audio handler has been disposed');
     }
 
     try {
       final session = await AudioSession.instance;
 
+      if (_disposed || _disposing) {
+        throw StateError(
+          'Audio handler disposed during initialization',
+        );
+      }
+
       await session.configure(
         const AudioSessionConfiguration.music(),
       );
 
+      if (_disposed || _disposing) {
+        throw StateError(
+          'Audio handler disposed during initialization',
+        );
+      }
+
       _interruptionSubscription =
           session.interruptionEventStream.listen(
         (event) {
-          unawaited(_handleInterruption(event));
+          if (!_disposed && !_disposing) {
+            unawaited(_handleInterruption(event));
+          }
         },
         onError: (Object error, StackTrace stackTrace) {
           debugPrint('Audio interruption stream error: $error');
@@ -105,12 +203,16 @@ class Sa7biAudioHandler extends BaseAudioHandler
         (_) => _broadcastState(),
         onError: (Object error, StackTrace stackTrace) {
           debugPrint('Audio player state error: $error');
+          debugPrintStack(stackTrace: stackTrace);
         },
       );
 
       _positionSubscription =
           _player.positionStream.listen(
         (_) => _broadcastState(),
+        onError: (Object error, StackTrace stackTrace) {
+          debugPrint('Audio position stream error: $error');
+        },
       );
 
       _durationSubscription =
@@ -118,6 +220,9 @@ class Sa7biAudioHandler extends BaseAudioHandler
         (_) {
           _updateCurrentMediaItemDuration();
           _broadcastState();
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          debugPrint('Audio duration stream error: $error');
         },
       );
 
@@ -128,6 +233,9 @@ class Sa7biAudioHandler extends BaseAudioHandler
             _broadcastState();
           }
         },
+        onError: (Object error, StackTrace stackTrace) {
+          debugPrint('Audio processing stream error: $error');
+        },
       );
 
       _sequenceSubscription =
@@ -136,38 +244,54 @@ class Sa7biAudioHandler extends BaseAudioHandler
           _updateCurrentMediaItem(sequence);
           _broadcastState();
         },
+        onError: (Object error, StackTrace stackTrace) {
+          debugPrint('Audio sequence stream error: $error');
+        },
       );
 
+      if (_disposed || _disposing) {
+        throw StateError(
+          'Audio handler disposed during initialization',
+        );
+      }
+
       _initialized = true;
+
       await _restorePlaybackSnapshot();
+
+      if (_disposed || _disposing) {
+        throw StateError(
+          'Audio handler disposed during initialization',
+        );
+      }
+
       _broadcastState();
     } catch (error, stackTrace) {
       _initialized = false;
+
+      await _cancelInitializationSubscriptions();
 
       debugPrint(
         'Sa7biAudioHandler initialization failed: $error',
       );
       debugPrintStack(stackTrace: stackTrace);
+
+      Error.throwWithStackTrace(error, stackTrace);
     }
   }
 
   Future<void> _ensureInitialized() async {
-    if (_disposed) {
+    if (_disposed || _disposing) {
       throw StateError('Audio handler has been disposed');
     }
 
-    final pending = _initializationFuture;
+    if (_initialized) return;
 
-    if (pending != null) {
-      await pending;
+    await _beginInitialization();
 
-      if (_initialized) {
-        return;
-      }
+    if (_disposed || _disposing) {
+      throw StateError('Audio handler has been disposed');
     }
-
-    _initializationFuture = _initialize();
-    await _initializationFuture;
 
     if (!_initialized) {
       throw StateError(
@@ -231,7 +355,7 @@ class Sa7biAudioHandler extends BaseAudioHandler
   }
 
   void _broadcastState() {
-    if (_disposed) {
+    if (_disposed || _disposing) {
       return;
     }
 
@@ -246,7 +370,7 @@ class Sa7biAudioHandler extends BaseAudioHandler
   void _schedulePlaybackSnapshotSave({
     bool immediate = false,
   }) {
-    if (_disposed || _restoringSnapshot) return;
+    if (_disposed || _disposing || _restoringSnapshot) return;
 
     if (immediate) {
       _snapshotTimer?.cancel();
@@ -261,7 +385,9 @@ class Sa7biAudioHandler extends BaseAudioHandler
       const Duration(seconds: 3),
       () {
         _snapshotTimer = null;
-        unawaited(_persistPlaybackSnapshot());
+        if (!_disposed && !_disposing) {
+          unawaited(_persistPlaybackSnapshot());
+        }
       },
     );
   }
@@ -311,12 +437,15 @@ class Sa7biAudioHandler extends BaseAudioHandler
   }
 
   Future<void> _restorePlaybackSnapshot() async {
-    if (_disposed) return;
+    if (_disposed || _disposing) return;
 
     _restoringSnapshot = true;
 
     try {
       final prefs = await SharedPreferences.getInstance();
+
+      if (_disposed || _disposing) return;
+
       final encoded = prefs.getString(_snapshotKey);
 
       if (encoded == null || encoded.trim().isEmpty) return;
@@ -354,21 +483,23 @@ class Sa7biAudioHandler extends BaseAudioHandler
           }
         }
 
-        final rawDuration = raw['durationMs'];
-        final artValue =
-            raw['artUri']?.toString().trim() ?? '';
-
         items.add(
           MediaItem(
             id: id,
             title: title,
             artist: raw['artist']?.toString(),
             album: raw['album']?.toString(),
-            duration: rawDuration is num && rawDuration >= 0
-                ? Duration(milliseconds: rawDuration.toInt())
+            duration: raw['durationMs'] is num &&
+                    (raw['durationMs'] as num) >= 0
+                ? Duration(
+                    milliseconds:
+                        (raw['durationMs'] as num).toInt(),
+                  )
                 : null,
-            artUri:
-                artValue.isEmpty ? null : Uri.tryParse(artValue),
+            artUri: (raw['artUri']?.toString().trim().isEmpty ??
+                    true)
+                ? null
+                : Uri.tryParse(raw['artUri'].toString()),
           ),
         );
       }
@@ -377,6 +508,8 @@ class Sa7biAudioHandler extends BaseAudioHandler
         await prefs.remove(_snapshotKey);
         return;
       }
+
+      if (_disposed || _disposing) return;
 
       final rawIndex = decoded['index'];
       final requestedIndex =
@@ -405,7 +538,9 @@ class Sa7biAudioHandler extends BaseAudioHandler
       debugPrintStack(stackTrace: stackTrace);
     } finally {
       _restoringSnapshot = false;
-      _schedulePlaybackSnapshotSave(immediate: true);
+      if (!_disposed && !_disposing) {
+        _schedulePlaybackSnapshotSave(immediate: true);
+      }
     }
   }
 
@@ -416,7 +551,7 @@ class Sa7biAudioHandler extends BaseAudioHandler
   void _updateCurrentMediaItem(
     SequenceState? sequence,
   ) {
-    if (sequence == null || _disposed) {
+    if (sequence == null || _disposed || _disposing) {
       return;
     }
 
@@ -438,7 +573,7 @@ class Sa7biAudioHandler extends BaseAudioHandler
   }
 
   void _updateCurrentMediaItemDuration() {
-    if (_disposed) {
+    if (_disposed || _disposing) {
       return;
     }
 
@@ -466,16 +601,16 @@ class Sa7biAudioHandler extends BaseAudioHandler
 
   bool get _hasPlayableItem {
     return !_disposed &&
+        !_disposing &&
         queue.value.isNotEmpty &&
         mediaItem.value != null;
   }
-
-  // ============================================================
+      // ============================================================
   // VOLUME MANAGEMENT
   // ============================================================
 
   Future<void> _applyEffectiveVolume() async {
-    if (_disposed) return;
+    if (_disposed || _disposing) return;
 
     await _player.setVolume(
       _volumeDucker.effectiveVolume,
@@ -487,7 +622,7 @@ class Sa7biAudioHandler extends BaseAudioHandler
   // ============================================================
 
   void _startPlayback(String contextLabel) {
-    if (_disposed || !_hasPlayableItem) {
+    if (_disposed || _disposing || !_hasPlayableItem) {
       return;
     }
 
@@ -522,11 +657,9 @@ class Sa7biAudioHandler extends BaseAudioHandler
   Future<void> _handleInterruption(
     AudioInterruptionEvent event,
   ) {
-    // كل أحداث المقاطعة تدخل نفس طابور عمليات المشغّل،
-    // حتى لا تتعارض مع تغيير مستوى الصوت أو الإيقاف.
     return _runExclusive<void>(() async {
       try {
-        if (_disposed) {
+        if (_disposed || _disposing) {
           return;
         }
 
@@ -548,7 +681,6 @@ class Sa7biAudioHandler extends BaseAudioHandler
             return;
           }
 
-          // المقاطعة التي تتطلب إيقاف الصوت تنهي أي خفض سابق.
           if (_volumeDucker.isDucked) {
             _volumeDucker.endDuck();
             await _applyEffectiveVolume();
@@ -568,11 +700,8 @@ class Sa7biAudioHandler extends BaseAudioHandler
           return;
         }
 
-        // انتهت المقاطعة الخارجية.
         _interruptionActive = false;
 
-        // استعادة مستوى الصوت الذي اختاره المستخدم،
-        // وليس ضبطه على 1.0 بصورة إجبارية.
         if (_volumeDucker.isDucked) {
           _volumeDucker.endDuck();
           await _applyEffectiveVolume();
@@ -618,7 +747,8 @@ class Sa7biAudioHandler extends BaseAudioHandler
     await _ensureInitialized();
 
     return _runExclusive<void>(() async {
-      if (_microphoneCaptureActive) {
+      if (_disposed || _disposing ||
+          _microphoneCaptureActive) {
         return;
       }
 
@@ -638,14 +768,15 @@ class Sa7biAudioHandler extends BaseAudioHandler
   }
 
   Future<void> endMicrophoneCapture() async {
-    if (_disposed) {
+    if (_disposed || _disposing) {
       return;
     }
 
     await _ensureInitialized();
 
     return _runExclusive<void>(() async {
-      if (!_microphoneCaptureActive) {
+      if (_disposed || _disposing ||
+          !_microphoneCaptureActive) {
         return;
       }
 
@@ -708,7 +839,7 @@ class Sa7biAudioHandler extends BaseAudioHandler
     Duration initialPosition = Duration.zero,
     bool autoplay = false,
   }) async {
-    if (items.isEmpty || _disposed) {
+    if (items.isEmpty || _disposed || _disposing) {
       return;
     }
 
@@ -746,7 +877,7 @@ class Sa7biAudioHandler extends BaseAudioHandler
         initialPosition: safePosition,
       );
 
-      if (_disposed) {
+      if (_disposed || _disposing) {
         return;
       }
 
@@ -762,7 +893,9 @@ class Sa7biAudioHandler extends BaseAudioHandler
     } catch (error, stackTrace) {
       debugPrint('Audio source switch failed: $error');
 
-      if (!_disposed && previousItems.isNotEmpty) {
+      if (!_disposed &&
+          !_disposing &&
+          previousItems.isNotEmpty) {
         try {
           final safePreviousIndex = previousIndex
               .clamp(0, previousItems.length - 1)
@@ -781,7 +914,7 @@ class Sa7biAudioHandler extends BaseAudioHandler
             initialPosition: previousPosition,
           );
 
-          if (!_disposed) {
+          if (!_disposed && !_disposing) {
             queue.add(previousItems);
             mediaItem.add(previousItems[safePreviousIndex]);
 
@@ -806,8 +939,7 @@ class Sa7biAudioHandler extends BaseAudioHandler
       Error.throwWithStackTrace(error, stackTrace);
     }
   }
-
-  // ============================================================
+      // ============================================================
   // AUDIO SERVICE CONTROLS
   // ============================================================
 
@@ -816,9 +948,7 @@ class Sa7biAudioHandler extends BaseAudioHandler
     await _ensureInitialized();
 
     return _runExclusive<void>(() async {
-      if (_disposed) {
-        return;
-      }
+      if (_disposed || _disposing) return;
 
       try {
         if (_microphoneCaptureActive) {
@@ -858,6 +988,8 @@ class Sa7biAudioHandler extends BaseAudioHandler
     await _ensureInitialized();
 
     return _runExclusive<void>(() async {
+      if (_disposed || _disposing) return;
+
       try {
         _resumeAfterMicrophone = false;
         _resumeAfterInterruption = false;
@@ -880,11 +1012,12 @@ class Sa7biAudioHandler extends BaseAudioHandler
     await _ensureInitialized();
 
     return _runExclusive<void>(() async {
+      if (_disposed || _disposing) return;
+
       try {
         _resumeAfterMicrophone = false;
         _resumeAfterInterruption = false;
 
-        // لا نغيّر مستوى صوت المستخدم إلى 1.0 عند الإيقاف.
         await _player.stop();
 
         _broadcastState();
@@ -905,6 +1038,8 @@ class Sa7biAudioHandler extends BaseAudioHandler
     await _ensureInitialized();
 
     return _runExclusive<void>(() async {
+      if (_disposed || _disposing) return;
+
       try {
         await _player.seek(position);
 
@@ -924,12 +1059,12 @@ class Sa7biAudioHandler extends BaseAudioHandler
     await _ensureInitialized();
 
     return _runExclusive<void>(() async {
+      if (_disposed || _disposing) return;
+
       try {
         final items = queue.value;
 
-        if (items.isEmpty) {
-          return;
-        }
+        if (items.isEmpty) return;
 
         final currentIndex = _player.currentIndex ?? 0;
 
@@ -953,12 +1088,12 @@ class Sa7biAudioHandler extends BaseAudioHandler
     await _ensureInitialized();
 
     return _runExclusive<void>(() async {
+      if (_disposed || _disposing) return;
+
       try {
         final items = queue.value;
 
-        if (items.isEmpty) {
-          return;
-        }
+        if (items.isEmpty) return;
 
         final currentIndex = _player.currentIndex ?? 0;
 
@@ -983,6 +1118,8 @@ class Sa7biAudioHandler extends BaseAudioHandler
     await _ensureInitialized();
 
     return _runExclusive<void>(() async {
+      if (_disposed || _disposing) return;
+
       try {
         final items = queue.value;
 
@@ -1010,6 +1147,8 @@ class Sa7biAudioHandler extends BaseAudioHandler
     await _ensureInitialized();
 
     return _runExclusive<void>(() async {
+      if (_disposed || _disposing) return;
+
       try {
         final target =
             _player.position + const Duration(seconds: 15);
@@ -1037,6 +1176,8 @@ class Sa7biAudioHandler extends BaseAudioHandler
     await _ensureInitialized();
 
     return _runExclusive<void>(() async {
+      if (_disposed || _disposing) return;
+
       try {
         final target =
             _player.position - const Duration(seconds: 15);
@@ -1064,6 +1205,8 @@ class Sa7biAudioHandler extends BaseAudioHandler
     }
 
     return _runExclusive<void>(() async {
+      if (_disposed || _disposing) return;
+
       try {
         _resumeAfterInterruption = false;
 
@@ -1085,11 +1228,11 @@ class Sa7biAudioHandler extends BaseAudioHandler
   Future<void> addQueueItem(MediaItem item) async {
     await _ensureInitialized();
 
-    if (item.id.trim().isEmpty) {
-      return;
-    }
+    if (item.id.trim().isEmpty) return;
 
     return _runExclusive<void>(() async {
+      if (_disposed || _disposing) return;
+
       final oldQueue = List<MediaItem>.from(queue.value);
       final wasPlaying = _player.playing;
       final currentIndex = _player.currentIndex ?? 0;
@@ -1126,11 +1269,11 @@ class Sa7biAudioHandler extends BaseAudioHandler
         .where((item) => item.id.trim().isNotEmpty)
         .toList();
 
-    if (validItems.isEmpty) {
-      return;
-    }
+    if (validItems.isEmpty) return;
 
     return _runExclusive<void>(() async {
+      if (_disposed || _disposing) return;
+
       final oldQueue = List<MediaItem>.from(queue.value);
       final wasPlaying = _player.playing;
       final currentIndex = _player.currentIndex ?? 0;
@@ -1179,6 +1322,8 @@ class Sa7biAudioHandler extends BaseAudioHandler
         initialIndex.clamp(0, validItems.length - 1).toInt();
 
     return _runExclusive<void>(() async {
+      if (_disposed || _disposing) return;
+
       try {
         await _setQueueSource(
           items: validItems,
@@ -1199,6 +1344,8 @@ class Sa7biAudioHandler extends BaseAudioHandler
     await _ensureInitialized();
 
     return _runExclusive<void>(() async {
+      if (_disposed || _disposing) return;
+
       final oldQueue = List<MediaItem>.from(queue.value);
 
       if (index < 0 || index >= oldQueue.length) {
@@ -1213,6 +1360,8 @@ class Sa7biAudioHandler extends BaseAudioHandler
 
       if (oldQueue.isEmpty) {
         await _player.stop();
+
+        if (_disposed || _disposing) return;
 
         queue.add(const <MediaItem>[]);
         mediaItem.add(null);
@@ -1243,8 +1392,7 @@ class Sa7biAudioHandler extends BaseAudioHandler
       }
     });
   }
-
-  // ============================================================
+      // ============================================================
   // PUBLIC HELPERS
   // ============================================================
 
@@ -1309,6 +1457,8 @@ class Sa7biAudioHandler extends BaseAudioHandler
     await _ensureInitialized();
 
     return _runExclusive<void>(() async {
+      if (_disposed || _disposing) return;
+
       await _player.setSpeed(speed);
       _broadcastState();
     });
@@ -1322,6 +1472,8 @@ class Sa7biAudioHandler extends BaseAudioHandler
     await _ensureInitialized();
 
     return _runExclusive<void>(() async {
+      if (_disposed || _disposing) return;
+
       final safeVolume =
           _volumeDucker.setUserVolume(volume);
 
@@ -1356,31 +1508,54 @@ class Sa7biAudioHandler extends BaseAudioHandler
   }
 
   Future<void> disposeHandler() async {
-    if (_disposed) {
+    if (_disposed || _disposing) {
       return;
     }
+
+    // يمنع استقبال عمليات جديدة أثناء الإغلاق.
+    _disposing = true;
 
     _snapshotTimer?.cancel();
     _snapshotTimer = null;
 
+    // نحفظ آخر حالة قبل التخلص من المشغّل.
     await _persistPlaybackSnapshot();
 
-    _disposed = true;
+    // ننتظر التهيئة الحالية حتى لا تنشئ اشتراكات
+    // جديدة بعد بدء عملية التنظيف.
+    final pendingInitialization = _initializationFuture;
 
-    await _playerStateSubscription?.cancel();
-    await _positionSubscription?.cancel();
-    await _durationSubscription?.cancel();
-    await _processingSubscription?.cancel();
-    await _sequenceSubscription?.cancel();
-    await _interruptionSubscription?.cancel();
+    if (pendingInitialization != null) {
+      try {
+        await pendingInitialization;
+      } catch (error, stackTrace) {
+        debugPrint(
+          'Audio initialization while disposing failed: $error',
+        );
+        debugPrintStack(stackTrace: stackTrace);
+      }
+    }
+
+    _disposed = true;
+    _initialized = false;
+
+    await _cancelInitializationSubscriptions();
 
     try {
       await _player.stop();
-    } catch (error) {
+    } catch (error, stackTrace) {
       debugPrint('Audio stop during dispose failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
     }
 
-    await _player.dispose();
+    try {
+      await _player.dispose();
+    } catch (error, stackTrace) {
+      debugPrint('Audio player dispose failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+    }
+
+    _initializationFuture = null;
   }
 }
 
