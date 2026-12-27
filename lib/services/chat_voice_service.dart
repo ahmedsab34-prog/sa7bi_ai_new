@@ -1,4 +1,3 @@
-
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -43,6 +42,11 @@ class ChatVoiceService {
   bool _microphoneCaptureStarted = false;
   bool _disposed = false;
 
+  Future<bool>? _speechInitializationFuture;
+  Future<bool>? _ttsInitializationFuture;
+  Future<void>? _disposeFuture;
+  int _speechSessionGeneration = 0;
+
   String _ttsLanguage = 'ar-EG';
 
   bool get isListening => _isListening;
@@ -54,9 +58,24 @@ class ChatVoiceService {
   // SPEECH TO TEXT
   // ============================================================
 
-  Future<bool> initializeSpeech() async {
-    if (_speechInitialized) return true;
+  Future<bool> initializeSpeech() {
+    if (_disposed) return Future<bool>.value(false);
+    if (_speechInitialized) return Future<bool>.value(true);
 
+    final pending = _speechInitializationFuture;
+    if (pending != null) return pending;
+
+    final initialization = _initializeSpeech();
+    _speechInitializationFuture = initialization;
+
+    return initialization.whenComplete(() {
+      if (identical(_speechInitializationFuture, initialization)) {
+        _speechInitializationFuture = null;
+      }
+    });
+  }
+
+  Future<bool> _initializeSpeech() async {
     try {
       final available = await _speech.initialize(
         onStatus: _handleSpeechStatus,
@@ -64,11 +83,10 @@ class ChatVoiceService {
         debugLogging: false,
       );
 
-      _speechInitialized = available;
+      if (_disposed) return false;
 
-      if (!available) {
-        _isListening = false;
-      }
+      _speechInitialized = available;
+      if (!available) _isListening = false;
 
       return available;
     } catch (error, stackTrace) {
@@ -77,12 +95,13 @@ class ChatVoiceService {
 
       _speechInitialized = false;
       _isListening = false;
-
       return false;
     }
   }
 
   void _handleSpeechStatus(String status) {
+    if (_disposed) return;
+
     final normalized = status.trim().toLowerCase();
 
     if (normalized == 'listening') {
@@ -95,6 +114,8 @@ class ChatVoiceService {
   }
 
   void _handleSpeechError(dynamic error) {
+    if (_disposed) return;
+
     debugPrint('Speech recognition error: $error');
 
     _isListening = false;
@@ -108,15 +129,31 @@ class ChatVoiceService {
   }) async {
     if (_disposed) return false;
 
+    var sessionGeneration = ++_speechSessionGeneration;
+
     try {
       if (_isListening || _speech.isListening) {
         await stopListening();
+        sessionGeneration = _speechSessionGeneration;
+      }
+
+      if (_disposed || sessionGeneration != _speechSessionGeneration) {
+        return false;
       }
 
       // لا نفتح الميكروفون أثناء وجود قراءة TTS.
       await AudioFocusCoordinator.stopAllSpeech();
 
+      if (_disposed || sessionGeneration != _speechSessionGeneration) {
+        return false;
+      }
+
       await AudioController.beginMicrophoneCapture();
+
+      if (_disposed || sessionGeneration != _speechSessionGeneration) {
+        await AudioController.endMicrophoneCapture();
+        return false;
+      }
 
       final handler = AudioController.handler;
 
@@ -126,13 +163,20 @@ class ChatVoiceService {
 
       final initialized = await initializeSpeech();
 
-      if (!initialized) {
+      if (!initialized ||
+          _disposed ||
+          sessionGeneration != _speechSessionGeneration) {
         await _finishMicrophoneCapture();
         return false;
       }
 
       if (_speech.isListening) {
         await _speech.stop();
+      }
+
+      if (_disposed || sessionGeneration != _speechSessionGeneration) {
+        await _finishMicrophoneCapture();
+        return false;
       }
 
       _isListening = true;
@@ -158,6 +202,11 @@ class ChatVoiceService {
         onResult: (result) {
           final recognized = result.recognizedWords.trim();
 
+          if (_disposed ||
+              sessionGeneration != _speechSessionGeneration) {
+            return;
+          }
+
           if (!result.finalResult) {
             onResult(recognized, false);
             return;
@@ -175,6 +224,11 @@ class ChatVoiceService {
           );
         },
       );
+
+      if (_disposed || sessionGeneration != _speechSessionGeneration) {
+        await stopListening();
+        return false;
+      }
 
       return true;
     } catch (error, stackTrace) {
@@ -201,6 +255,8 @@ class ChatVoiceService {
   }
 
   Future<void> stopListening() async {
+    _speechSessionGeneration++;
+
     try {
       if (_speech.isListening) {
         await _speech.stop();
@@ -214,6 +270,8 @@ class ChatVoiceService {
   }
 
   Future<void> cancelListening() async {
+    _speechSessionGeneration++;
+
     try {
       if (_speech.isListening) {
         await _speech.cancel();
@@ -259,17 +317,42 @@ class ChatVoiceService {
   // TEXT TO SPEECH
   // ============================================================
 
-  Future<bool> initializeTts() async {
-    if (_ttsInitialized) return true;
+  Future<bool> initializeTts() {
+    if (_disposed) return Future<bool>.value(false);
+    if (_ttsInitialized) return Future<bool>.value(true);
 
+    final pending = _ttsInitializationFuture;
+    if (pending != null) return pending;
+
+    final initialization = _initializeTts();
+    _ttsInitializationFuture = initialization;
+
+    return initialization.whenComplete(() {
+      if (identical(_ttsInitializationFuture, initialization)) {
+        _ttsInitializationFuture = null;
+      }
+    });
+  }
+
+  Future<bool> _initializeTts() async {
     try {
       await _tts.awaitSpeakCompletion(false);
+      if (_disposed) return false;
+
       await _tts.setLanguage(_ttsLanguage);
+      if (_disposed) return false;
+
       await _tts.setSpeechRate(0.48);
+      if (_disposed) return false;
+
       await _tts.setPitch(1.0);
+      if (_disposed) return false;
+
       await _tts.setVolume(1.0);
+      if (_disposed) return false;
 
       _tts.setStartHandler(() {
+        if (_disposed) return;
         _nativeTtsActive = true;
         _isSpeaking = true;
       });
@@ -309,12 +392,17 @@ class ChatVoiceService {
   Future<bool> setLanguage(String language) async {
     final clean = language.trim();
 
-    if (clean.isEmpty || !await initializeTts()) {
+    if (clean.isEmpty || _disposed || !await initializeTts()) {
       return false;
     }
 
+    if (_disposed) return false;
+
     try {
       await _tts.setLanguage(clean);
+
+      if (_disposed) return false;
+
       _ttsLanguage = clean;
       return true;
     } catch (error) {
@@ -341,7 +429,7 @@ class ChatVoiceService {
         await stopListening();
       }
 
-      if (!await initializeTts()) {
+      if (!await initializeTts() || _disposed) {
         return false;
       }
 
@@ -350,6 +438,9 @@ class ChatVoiceService {
 
         try {
           await _tts.setLanguage(cleanLanguage);
+
+          if (_disposed) return false;
+
           _ttsLanguage = cleanLanguage;
         } catch (error) {
           debugPrint(
@@ -358,11 +449,15 @@ class ChatVoiceService {
         }
       }
 
+      if (_disposed) return false;
+
       if (rate != null) {
         await _tts.setSpeechRate(
           rate.clamp(0.1, 1.0).toDouble(),
         );
       }
+
+      if (_disposed) return false;
 
       if (pitch != null) {
         await _tts.setPitch(
@@ -370,11 +465,15 @@ class ChatVoiceService {
         );
       }
 
+      if (_disposed) return false;
+
       if (volume != null) {
         await _tts.setVolume(
           volume.clamp(0.0, 1.0).toDouble(),
         );
       }
+
+      if (_disposed) return false;
 
       final result =
           await AudioFocusCoordinator.runWithSpeechFocus(
@@ -388,6 +487,8 @@ class ChatVoiceService {
           }
         },
         startSpeech: () async {
+          if (_disposed) return false;
+
           _nativeTtsActive = true;
           _isSpeaking = true;
 
@@ -476,16 +577,36 @@ class ChatVoiceService {
 
   /// مغادرة الشاشة توقف الميكروفون والقراءة التابعة لهذه الخدمة،
   /// لكنها لا توقف مشغل الخلفية المركزي.
-  Future<void> dispose() async {
-    if (_disposed) return;
+  Future<void> dispose() {
+    final pending = _disposeFuture;
+    if (pending != null) return pending;
 
-    await stopListening();
-    await _stopTtsForAudioFocus();
+    if (_disposed) return Future<void>.value();
+
+    // نقفل الخدمة فورًا قبل أول await لمنع أي تشغيل جديد.
+    _disposed = true;
+    _speechSessionGeneration++;
 
     AudioFocusCoordinator.unregisterSpeechController(this);
 
+    final disposal = _disposeResources();
+    _disposeFuture = disposal;
+
+    return disposal;
+  }
+
+  Future<void> _disposeResources() async {
+    await stopListening();
+    await _stopTtsForAudioFocus();
+
     _speechInitialized = false;
     _ttsInitialized = false;
-    _disposed = true;
+
+    _speechInitializationFuture = null;
+    _ttsInitializationFuture = null;
+
+    _isListening = false;
+    _isSpeaking = false;
+    _nativeTtsActive = false;
   }
 }
