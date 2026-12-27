@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:sa7bi_ai/chat_screen.dart';
 import 'package:sa7bi_ai/chat_tab_screen.dart';
 
 void main() {
   testWidgets(
-    'Chat tab opens the public chat without the retired HERO sticker control',
+    'Chat tab opens the main Sa7bi AI conversation without retired HERO controls',
     (tester) async {
       tester.view.physicalSize = const Size(1080, 3200);
       tester.view.devicePixelRatio = 1.0;
@@ -19,45 +20,38 @@ void main() {
         ),
       );
 
-      // لا نستخدم pumpAndSettle لأن شاشة الشات
-      // تحتوي على مؤشر تحميل وتحديث دوري.
       await tester.pump();
       await tester.pump(
         const Duration(milliseconds: 100),
       );
 
-      expect(find.text('الشات العام'), findsOneWidget);
-
+      // يجب أن يفتح تبويب الشات محادثة صاحبي AI الرئيسية.
       expect(
-        find.text('غرفة واحدة تجمع أصحاب صاحبي'),
+        find.byType(ChatScreen),
         findsOneWidget,
       );
 
+      // لا نريد العودة إلى غرفة الشات العامة.
       expect(
-        find.byTooltip('المحادثات الخاصة'),
-        findsOneWidget,
+        find.text('الشات العام'),
+        findsNothing,
       );
 
+      // عناصر HERO التشغيلية القديمة لا يجب أن تظهر.
       expect(
-        find.byTooltip('تحديث الرسائل'),
-        findsOneWidget,
-      );
-
-      expect(
-        find.text('اكتب رسالة لكل أصحاب صاحبي...'),
-        findsOneWidget,
-      );
-
-      // زر ملصقات HERO القديم يجب ألا يعود.
-      expect(
-        find.byKey(
-          const ValueKey<String>('public-chat-hero-stickers'),
-        ),
+        find.byTooltip('ملصقات HERO'),
         findsNothing,
       );
 
       expect(
-        find.byTooltip('ملصقات HERO'),
+        find.byTooltip('ملصقات صاحبي وHERO'),
+        findsNothing,
+      );
+
+      expect(
+        find.byKey(
+          const ValueKey<String>('public-chat-hero-stickers'),
+        ),
         findsNothing,
       );
 
