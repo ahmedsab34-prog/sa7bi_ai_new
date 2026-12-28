@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -189,7 +190,7 @@ void main() {
     });
   });
 
-  group('Sa7biNetworkClient real failover', () {
+  group('Sa7biNetworkClient GET failover', () {
     test('HTTP 503 on primary sends request to fallback Worker', () async {
       var primaryCalls = 0;
       var fallbackCalls = 0;
@@ -266,10 +267,7 @@ void main() {
         '2',
       );
 
-      expect(
-        fallbackHeader,
-        'preserved-value',
-      );
+      expect(fallbackHeader, 'preserved-value');
     });
 
     test('HTTP 4xx does not trigger fallback', () async {
@@ -346,6 +344,221 @@ void main() {
 
       expect(response.statusCode, HttpStatus.ok);
       expect(response.body, 'primary response');
+      expect(fallbackCalls, 0);
+    });
+  });
+
+  group('Sa7biNetworkClient POST failover safety', () {
+    test('identified AI POST can use fallback after socket failure', () async {
+      var primaryCalls = 0;
+      var fallbackCalls = 0;
+
+      Uri? fallbackUri;
+      String? fallbackRequestId;
+      String? fallbackDeviceId;
+      String? fallbackBody;
+
+      final primary = MockClient((request) async {
+        primaryCalls++;
+
+        throw const SocketException(
+          'Simulated primary connection failure',
+        );
+      });
+
+      final fallback = MockClient((request) async {
+        fallbackCalls++;
+
+        fallbackUri = request.url;
+        fallbackRequestId =
+            request.headers['x-sa7bi-request-id'];
+        fallbackDeviceId =
+            request.headers['x-sa7bi-device-id'];
+        fallbackBody = request.body;
+
+        return http.Response(
+          '{"ok":true}',
+          HttpStatus.ok,
+          request: request,
+          headers: const {
+            'content-type': 'application/json',
+          },
+        );
+      });
+
+      final client =
+          Sa7biNetworkClient.createClientForTesting(
+        primary: primary,
+        fallback: fallback,
+      );
+
+      addTearDown(client.close);
+
+      const requestBody = '{"message":"test request"}';
+
+      final response = await client.post(
+        Uri.parse(AppConfig.aiChatEndpoint),
+        headers: const {
+          'content-type': 'application/json',
+          'x-sa7bi-request-id': 'test-request-123',
+          'x-sa7bi-device-id': 'test-device-456',
+        },
+        body: requestBody,
+      );
+
+      expect(response.statusCode, HttpStatus.ok);
+      expect(primaryCalls, 1);
+      expect(fallbackCalls, 1);
+
+      expect(
+        fallbackUri!.host,
+        AppConfig.backendFallbackHost,
+      );
+
+      expect(fallbackUri!.path, '/v1/chat');
+      expect(fallbackRequestId, 'test-request-123');
+      expect(fallbackDeviceId, 'test-device-456');
+      expect(fallbackBody, requestBody);
+      expect(
+        response.body,
+        '{"ok":true}',
+      );
+    });
+
+    test('unidentified AI POST never uses fallback', () async {
+      var primaryCalls = 0;
+      var fallbackCalls = 0;
+
+      final primary = MockClient((request) async {
+        primaryCalls++;
+
+        throw const SocketException(
+          'Simulated primary connection failure',
+        );
+      });
+
+      final fallback = MockClient((request) async {
+        fallbackCalls++;
+
+        return http.Response(
+          'unexpected fallback',
+          HttpStatus.ok,
+          request: request,
+        );
+      });
+
+      final client =
+          Sa7biNetworkClient.createClientForTesting(
+        primary: primary,
+        fallback: fallback,
+      );
+
+      addTearDown(client.close);
+
+      await expectLater(
+        client.post(
+          Uri.parse(AppConfig.aiChatEndpoint),
+          headers: const {
+            'content-type': 'application/json',
+          },
+          body: '{"message":"test"}',
+        ),
+        throwsA(isA<SocketException>()),
+      );
+
+      expect(primaryCalls, 1);
+      expect(fallbackCalls, 0);
+    });
+
+    test('ordinary POST never uses AI fallback', () async {
+      var primaryCalls = 0;
+      var fallbackCalls = 0;
+
+      final primary = MockClient((request) async {
+        primaryCalls++;
+
+        throw const SocketException(
+          'Simulated primary connection failure',
+        );
+      });
+
+      final fallback = MockClient((request) async {
+        fallbackCalls++;
+
+        return http.Response(
+          'unexpected fallback',
+          HttpStatus.ok,
+          request: request,
+        );
+      });
+
+      final client =
+          Sa7biNetworkClient.createClientForTesting(
+        primary: primary,
+        fallback: fallback,
+      );
+
+      addTearDown(client.close);
+
+      await expectLater(
+        client.post(
+          Uri.parse(
+            '${AppConfig.backendBaseUrl}/v1/monetization',
+          ),
+          body: '{"action":"test"}',
+        ),
+        throwsA(isA<SocketException>()),
+      );
+
+      expect(primaryCalls, 1);
+      expect(fallbackCalls, 0);
+    });
+
+    test('AI POST timeout is not retried through fallback', () async {
+      var primaryCalls = 0;
+      var fallbackCalls = 0;
+
+      final primary = MockClient((request) async {
+        primaryCalls++;
+
+        throw TimeoutException(
+          'Simulated AI request timeout',
+        );
+      });
+
+      final fallback = MockClient((request) async {
+        fallbackCalls++;
+
+        return http.Response(
+          'unexpected fallback',
+          HttpStatus.ok,
+          request: request,
+        );
+      });
+
+      final client =
+          Sa7biNetworkClient.createClientForTesting(
+        primary: primary,
+        fallback: fallback,
+      );
+
+      addTearDown(client.close);
+
+      await expectLater(
+        client.post(
+          Uri.parse(AppConfig.aiChatEndpoint),
+          headers: const {
+            'x-sa7bi-request-id': 'timeout-request',
+            'x-sa7bi-device-id': 'timeout-device',
+          },
+          body: jsonEncode({
+            'message': 'timeout test',
+          }),
+        ),
+        throwsA(isA<TimeoutException>()),
+      );
+
+      expect(primaryCalls, 1);
       expect(fallbackCalls, 0);
     });
   });
