@@ -62,6 +62,18 @@ class Sa7biNetworkClient {
   /// لا يغيّر هوية النقل الخاصة بالعميل الدائم.
   static http.Client factory() => _createClient();
 
+  /// نقطة حقن مخصصة لاختبار التحويل بين الخادمين.
+  /// لا تستخدمها شاشات التطبيق أو الخدمات أثناء التشغيل الطبيعي.
+  static http.Client createClientForTesting({
+    required http.Client primary,
+    required http.Client fallback,
+  }) {
+    return _Sa7biFailoverClient(
+      primary: primary,
+      fallback: fallback,
+    );
+  }
+
   static http.Client _createClient({
     bool updateTransportState = false,
   }) {
