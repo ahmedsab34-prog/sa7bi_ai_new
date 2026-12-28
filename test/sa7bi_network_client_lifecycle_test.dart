@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:sa7bi_ai/config/app_config.dart';
 import 'package:sa7bi_ai/services/sa7bi_network_client.dart';
 
 void main() {
@@ -184,6 +186,167 @@ void main() {
       expect(next.body, 'ok');
       expect(requestPaths, contains('/slow'));
       expect(requestPaths, contains('/after-timeout'));
+    });
+  });
+
+  group('Sa7biNetworkClient real failover', () {
+    test('HTTP 503 on primary sends request to fallback Worker', () async {
+      var primaryCalls = 0;
+      var fallbackCalls = 0;
+
+      Uri? fallbackUri;
+      String? fallbackHeader;
+
+      final primary = MockClient((request) async {
+        primaryCalls++;
+
+        expect(
+          request.url.host,
+          AppConfig.backendPrimaryHost,
+        );
+
+        return http.Response(
+          'primary unavailable',
+          HttpStatus.serviceUnavailable,
+          request: request,
+        );
+      });
+
+      final fallback = MockClient((request) async {
+        fallbackCalls++;
+
+        fallbackUri = request.url;
+        fallbackHeader = request.headers['x-test-header'];
+
+        return http.Response(
+          'fallback ok',
+          HttpStatus.ok,
+          request: request,
+        );
+      });
+
+      final client =
+          Sa7biNetworkClient.createClientForTesting(
+        primary: primary,
+        fallback: fallback,
+      );
+
+      addTearDown(client.close);
+
+      final uri = Uri.parse(
+        '${AppConfig.backendBaseUrl}/v1/news?source=test&page=2',
+      );
+
+      final response = await client.get(
+        uri,
+        headers: const {
+          'x-test-header': 'preserved-value',
+        },
+      );
+
+      expect(response.statusCode, HttpStatus.ok);
+      expect(response.body, 'fallback ok');
+
+      expect(primaryCalls, 1);
+      expect(fallbackCalls, 1);
+
+      expect(
+        fallbackUri!.host,
+        AppConfig.backendFallbackHost,
+      );
+
+      expect(fallbackUri!.scheme, 'https');
+      expect(fallbackUri!.path, '/v1/news');
+      expect(
+        fallbackUri!.queryParameters['source'],
+        'test',
+      );
+      expect(
+        fallbackUri!.queryParameters['page'],
+        '2',
+      );
+
+      expect(
+        fallbackHeader,
+        'preserved-value',
+      );
+    });
+
+    test('HTTP 4xx does not trigger fallback', () async {
+      var fallbackCalls = 0;
+
+      final primary = MockClient((request) async {
+        return http.Response(
+          'not found',
+          HttpStatus.notFound,
+          request: request,
+        );
+      });
+
+      final fallback = MockClient((request) async {
+        fallbackCalls++;
+
+        return http.Response(
+          'unexpected fallback',
+          HttpStatus.ok,
+          request: request,
+        );
+      });
+
+      final client =
+          Sa7biNetworkClient.createClientForTesting(
+        primary: primary,
+        fallback: fallback,
+      );
+
+      addTearDown(client.close);
+
+      final response = await client.get(
+        Uri.parse(
+          '${AppConfig.backendBaseUrl}/v1/news/missing',
+        ),
+      );
+
+      expect(response.statusCode, HttpStatus.notFound);
+      expect(fallbackCalls, 0);
+    });
+
+    test('requests to other hosts never use fallback', () async {
+      var fallbackCalls = 0;
+
+      final primary = MockClient((request) async {
+        return http.Response(
+          'primary response',
+          HttpStatus.ok,
+          request: request,
+        );
+      });
+
+      final fallback = MockClient((request) async {
+        fallbackCalls++;
+
+        return http.Response(
+          'unexpected fallback',
+          HttpStatus.ok,
+          request: request,
+        );
+      });
+
+      final client =
+          Sa7biNetworkClient.createClientForTesting(
+        primary: primary,
+        fallback: fallback,
+      );
+
+      addTearDown(client.close);
+
+      final response = await client.get(
+        Uri.parse('https://example.com/test'),
+      );
+
+      expect(response.statusCode, HttpStatus.ok);
+      expect(response.body, 'primary response');
+      expect(fallbackCalls, 0);
     });
   });
 }
