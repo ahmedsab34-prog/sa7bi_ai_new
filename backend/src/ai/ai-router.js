@@ -76,6 +76,7 @@ function normalizeMessages(messages) {
 
 function buildVisionQuestion({ instructions, messages, imagePrompt }) {
   const rows = [];
+
   if (typeof instructions === "string" && instructions.trim()) {
     rows.push(`تعليمات المساعد:\n${instructions.trim().slice(0, 5000)}`);
   }
@@ -116,6 +117,7 @@ export async function runTextOrVisionWithFallback({
   const images = Array.isArray(imageDataUrls)
     ? imageDataUrls.filter((item) => typeof item === "string" && item.trim())
     : [];
+
   const cleanMessages = normalizeMessages(messages);
   const forcedFallback = isForcedFallback(request);
   let geminiFailure = null;
@@ -210,6 +212,7 @@ export async function runTextOrVisionWithFallback({
   });
 
   const answers = [];
+
   try {
     for (let index = 0; index < images.length; index += 1) {
       const result = await generateMoondreamVision({
@@ -253,7 +256,12 @@ export async function runTextOrVisionWithFallback({
   };
 }
 
-/** Keep current image creation/editing path intact. */
+/**
+ * Image creation and editing.
+ *
+ * Gemini handles both creation and reference-image editing.
+ * FLUX is only used for creation requests without reference images.
+ */
 export async function runImageWithFallback({
   request,
   env,
@@ -263,7 +271,25 @@ export async function runImageWithFallback({
   imageSize = "1K",
 } = {}) {
   const forcedFallback = isForcedFallback(request);
+
+  const hasReferenceImages =
+    Array.isArray(imageDataUrls) &&
+    imageDataUrls.some((item) =>
+      typeof item === "string" &&
+      /^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+$/i.test(
+        item.trim(),
+      ),
+    );
+
   let geminiFailure = null;
+
+  // FLUX.1 schnell does not accept reference images.
+  // Never turn an edit request into an unrelated new image.
+  if (forcedFallback && hasReferenceImages) {
+    const error = new Error("IMAGE_EDIT_FALLBACK_UNSUPPORTED");
+    error.code = "IMAGE_EDIT_FALLBACK_UNSUPPORTED";
+    throw error;
+  }
 
   if (!forcedFallback && isGeminiConfigured(env)) {
     try {
@@ -302,7 +328,17 @@ export async function runImageWithFallback({
     };
   }
 
+  // A reference-image edit must never fall through to text-to-image FLUX.
+  if (hasReferenceImages) {
+    const error = new Error("IMAGE_EDIT_FAILED");
+    error.code = "IMAGE_EDIT_FAILED";
+    error.cause = geminiFailure || forcedFallbackReason();
+    throw error;
+  }
+
+  // FLUX fallback is allowed only when there is no reference image.
   const result = await generateWorkersImage({ env, prompt });
+
   if (!result?.imageDataUrl) {
     const error = new Error("WORKERS_IMAGE_EMPTY");
     error.code = "WORKERS_IMAGE_EMPTY";
