@@ -12,6 +12,20 @@ import {
 } from "./src/ai/moondream-vision.js";
 
 // ==========================================================
+// VALID IMAGE FIXTURES
+// ==========================================================
+
+// Complete 1x1 PNG fixture used by the image validation tests.
+const PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/3ioAAAAASUVORK5CYII=";
+
+const imageOne =
+  `data:image/png;base64,${PNG_BASE64}`;
+
+const imageTwo =
+  `data:image/png;base64,${PNG_BASE64}`;
+
+// ==========================================================
 // CONFIGURATION CONSISTENCY
 // ==========================================================
 
@@ -39,9 +53,6 @@ assert.equal(
 // MULTI-IMAGE VISION
 // ==========================================================
 
-const imageOne = "data:image/jpeg;base64,YWJj";
-const imageTwo = "data:image/png;base64,ZGVm";
-
 const calls = [];
 
 const env = {
@@ -53,7 +64,7 @@ const env = {
       assert.equal(input.task, "query");
 
       assert.ok(
-        input.image.startsWith("data:image/"),
+        input.image.startsWith("data:image/png;base64,"),
       );
 
       assert.ok(
@@ -161,10 +172,7 @@ assert.equal(
   "Moondream must retry one temporary provider failure.",
 );
 
-assert.equal(
-  transientResult.attempts,
-  2,
-);
+assert.equal(transientResult.attempts, 2);
 
 assert.match(
   transientResult.answer,
@@ -208,10 +216,7 @@ assert.equal(
   "Moondream must retry once after an empty response.",
 );
 
-assert.equal(
-  emptyRetryResult.attempts,
-  2,
-);
+assert.equal(emptyRetryResult.attempts, 2);
 
 assert.match(
   emptyRetryResult.answer,
@@ -257,6 +262,97 @@ assert.equal(
   invalidInputCalls,
   0,
   "Invalid input must not call the provider.",
+);
+
+// ==========================================================
+// MOONDREAM REJECTS TRUNCATED IMAGE
+// ==========================================================
+
+const truncatedPngBase64 = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47,
+  0x0d, 0x0a, 0x1a, 0x0a,
+  0x00, 0x00, 0x00, 0x0d,
+  0x49, 0x48, 0x44, 0x52,
+]).toString("base64");
+
+let truncatedInputCalls = 0;
+
+const truncatedInputEnv = {
+  AI: {
+    async run() {
+      truncatedInputCalls += 1;
+
+      return {
+        answer: "unexpected",
+      };
+    },
+  },
+};
+
+await assert.rejects(
+  () => generateMoondreamVision({
+    env: truncatedInputEnv,
+    imageDataUrl:
+      `data:image/png;base64,${truncatedPngBase64}`,
+    question: "اختبار الصورة المبتورة",
+  }),
+
+  (error) => {
+    assert.equal(
+      error.code,
+      "MOONDREAM_INVALID_IMAGE_DATA",
+    );
+
+    return true;
+  },
+);
+
+assert.equal(
+  truncatedInputCalls,
+  0,
+  "Truncated images must not call the provider.",
+);
+
+// ==========================================================
+// MOONDREAM REJECTS MIME MISMATCH
+// ==========================================================
+
+let mimeMismatchCalls = 0;
+
+const mimeMismatchEnv = {
+  AI: {
+    async run() {
+      mimeMismatchCalls += 1;
+
+      return {
+        answer: "unexpected",
+      };
+    },
+  },
+};
+
+await assert.rejects(
+  () => generateMoondreamVision({
+    env: mimeMismatchEnv,
+    imageDataUrl:
+      `data:image/jpeg;base64,${PNG_BASE64}`,
+    question: "اختبار اختلاف النوع",
+  }),
+
+  (error) => {
+    assert.equal(
+      error.code,
+      "MOONDREAM_INVALID_IMAGE_DATA",
+    );
+
+    return true;
+  },
+);
+
+assert.equal(
+  mimeMismatchCalls,
+  0,
+  "MIME mismatch must be rejected before provider access.",
 );
 
 // ==========================================================
@@ -352,5 +448,5 @@ await assert.rejects(
 );
 
 console.log(
-  "AI vision + bounded retry routing smoke test passed (mocked env.AI; live provider not called).",
+  "AI vision + bounded retry + image validation smoke test passed (mocked env.AI; live provider not called).",
 );
