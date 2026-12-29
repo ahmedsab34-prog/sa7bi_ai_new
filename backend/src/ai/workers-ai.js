@@ -434,62 +434,124 @@ function extractWorkersImage(
   return null;
 }
 
-function normalizeBase64Image(
-  value
-) {
+/* -------------------------------------------------------------------------- */
+/* Generated image validation                                                 */
+/* -------------------------------------------------------------------------- */
+
+function normalizeBase64Image(value) {
+  if (typeof value !== "string") return null;
+
+  const input = value.trim();
+  if (!input) return null;
+
+  let declaredMime = "";
+  let image = input;
+
+  const dataUrlMatch = input.match(
+    /^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i
+  );
+
+  if (dataUrlMatch) {
+    declaredMime =
+      dataUrlMatch[1].toLowerCase();
+
+    image = dataUrlMatch[2];
+  }
+
+  image = image.replace(/\s+/g, "");
+
   if (
-    typeof value !== "string"
+    !image ||
+    image.length > MAX_IMAGE_DATA_URL_LENGTH ||
+    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(image)
   ) {
     return null;
   }
 
-  let image = value.trim();
+  let bytes;
 
-  if (!image) {
+  try {
+    const binary = atob(image);
+
+    if (binary.length < 12) {
+      return null;
+    }
+
+    bytes = binary;
+  } catch {
     return null;
   }
 
-  image = image.replace(
-    /^data:image\/[^;]+;base64,/i,
-    ""
-  );
+  let detectedMime = "";
 
-  image = image.replace(
-    /\s+/g,
-    ""
-  );
-
-  if (!image) {
-    return null;
-  }
-
-  /*
-   * Basic Base64 validation.
-   * Do not decode the entire image here;
-   * the payload may be several megabytes.
-   */
+  // PNG signature
   if (
-    !/^[A-Za-z0-9+/]+={0,2}$/.test(
-      image
-    )
+    bytes.charCodeAt(0) === 0x89 &&
+    bytes.slice(1, 4) === "PNG" &&
+    bytes.charCodeAt(4) === 0x0d &&
+    bytes.charCodeAt(5) === 0x0a &&
+    bytes.charCodeAt(6) === 0x1a &&
+    bytes.charCodeAt(7) === 0x0a
+  ) {
+    detectedMime = "image/png";
+  }
+
+  // JPEG signature
+  else if (
+    bytes.charCodeAt(0) === 0xff &&
+    bytes.charCodeAt(1) === 0xd8 &&
+    bytes.charCodeAt(2) === 0xff
+  ) {
+    detectedMime = "image/jpeg";
+  }
+
+  // WebP signature
+  else if (
+    bytes.slice(0, 4) === "RIFF" &&
+    bytes.slice(8, 12) === "WEBP"
+  ) {
+    detectedMime = "image/webp";
+  }
+
+  // GIF signature
+  else if (
+    bytes.slice(0, 6) === "GIF87a" ||
+    bytes.slice(0, 6) === "GIF89a"
+  ) {
+    detectedMime = "image/gif";
+  }
+
+  if (!detectedMime) {
+    return null;
+  }
+
+  if (
+    declaredMime &&
+    declaredMime !== detectedMime
   ) {
     return null;
   }
 
-  return image;
+  return {
+    base64: image,
+    mimeType: detectedMime,
+  };
 }
 
-function imageBase64ToDataUrl(
-  base64
-) {
+function imageBase64ToDataUrl(value) {
   const normalized =
-    normalizeBase64Image(base64);
+    normalizeBase64Image(value);
 
   if (!normalized) {
     return null;
   }
 
-  return `data:image/jpeg;base64,${normalized}`;
+  return {
+    imageDataUrl:
+      `data:${normalized.mimeType};base64,${normalized.base64}`,
+
+    mimeType: normalized.mimeType,
+  };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -950,20 +1012,26 @@ export async function generateWorkersImage({
           raw
         );
 
-      const imageDataUrl =
+      const normalizedImage =
         imageBase64ToDataUrl(
           imageBase64
         );
 
-      if (imageDataUrl) {
+      if (normalizedImage) {
         return {
-          imageDataUrl,
+          imageDataUrl:
+            normalizedImage.imageDataUrl,
+
           mimeType:
-            "image/jpeg",
+            normalizedImage.mimeType,
+
           model,
+
           provider:
             "cloudflare-workers-ai",
+
           raw,
+
           attempts: attempt,
         };
       }
@@ -990,6 +1058,7 @@ export async function generateWorkersImage({
         await sleep(
           IMAGE_RETRY_DELAY_MS
         );
+
         continue;
       }
 
@@ -1010,12 +1079,16 @@ export async function generateWorkersImage({
     throw createError(
       lastError.code ||
         "WORKERS_IMAGE_FAILED",
+
       lastError.message ||
         "Workers AI image generation failed.",
+
       {
         model,
+
         attempts:
           IMAGE_GENERATION_ATTEMPTS,
+
         cause:
           lastError.details ||
           null,
@@ -1067,11 +1140,15 @@ export function getWorkersAIStatus(
 
   return {
     configured,
+
     provider:
       "cloudflare-workers-ai",
+
     binding: "AI",
+
     models:
       getWorkersAIModels(env),
+
     capabilities: {
       text: configured,
       vision: configured,
