@@ -14,7 +14,6 @@ const MAX_INPUT_IMAGES = 14;
 const MAX_IMAGE_DATA_URL_LENGTH = 8 * 1024 * 1024;
 const MAX_OUTPUT_TOKENS = 4096;
 
-// محاولة أساسية + محاولة إضافية واحدة فقط.
 const GEMINI_MAX_ATTEMPTS = 2;
 const GEMINI_RETRY_DELAY_MS = 700;
 
@@ -146,6 +145,80 @@ async function geminiRequest(env, model, body) {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Image validation                                                           */
+/* -------------------------------------------------------------------------- */
+
+function normalizeBase64Image(value, declaredMimeType = "") {
+  if (typeof value !== "string" || !value.trim()) return null;
+
+  const base64 = value.replace(/\s+/g, "");
+
+  if (
+    !base64 ||
+    base64.length % 4 === 1 ||
+    !/^[A-Za-z0-9+/]*={0,2}$/.test(base64)
+  ) {
+    return null;
+  }
+
+  let bytes;
+
+  try {
+    bytes = atob(base64);
+  } catch {
+    return null;
+  }
+
+  if (!bytes || bytes.length < 12) return null;
+
+  const b = (i) => bytes.charCodeAt(i);
+  let mimeType = "";
+
+  if (
+    b(0) === 0x89 &&
+    b(1) === 0x50 &&
+    b(2) === 0x4e &&
+    b(3) === 0x47 &&
+    b(4) === 0x0d &&
+    b(5) === 0x0a &&
+    b(6) === 0x1a &&
+    b(7) === 0x0a
+  ) {
+    mimeType = "image/png";
+  } else if (
+    b(0) === 0xff &&
+    b(1) === 0xd8 &&
+    b(2) === 0xff
+  ) {
+    mimeType = "image/jpeg";
+  } else if (
+    bytes.slice(0, 4) === "RIFF" &&
+    bytes.slice(8, 12) === "WEBP"
+  ) {
+    mimeType = "image/webp";
+  } else if (
+    bytes.slice(0, 6) === "GIF87a" ||
+    bytes.slice(0, 6) === "GIF89a"
+  ) {
+    mimeType = "image/gif";
+  } else {
+    return null;
+  }
+
+  const declared =
+    typeof declaredMimeType === "string"
+      ? declaredMimeType.trim().toLowerCase()
+      : "";
+
+  if (declared && declared !== mimeType) return null;
+
+  return {
+    base64,
+    mimeType,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
 /* Response extraction                                                        */
 /* -------------------------------------------------------------------------- */
 
@@ -195,22 +268,16 @@ function extractGeminiImage(data) {
       part?.inlineData ||
       part?.inline_data;
 
-    if (
-      inline &&
-      typeof inline.data === "string" &&
-      inline.data.trim()
-    ) {
-      const mimeType =
-        typeof inline.mimeType === "string" &&
-        inline.mimeType.trim()
-          ? inline.mimeType.trim()
-          : "image/png";
-
-      return {
-        mimeType,
-        base64: inline.data.trim(),
-      };
+    if (!inline || typeof inline.data !== "string") {
+      continue;
     }
+
+    const normalized = normalizeBase64Image(
+      inline.data,
+      inline.mimeType || inline.mime_type || ""
+    );
+
+    if (normalized) return normalized;
   }
 
   return null;
@@ -242,9 +309,20 @@ function dataUrlParts(dataUrl) {
 
   if (!match) return null;
 
+  const normalized = normalizeBase64Image(
+    match[2],
+    match[1]
+  );
+
+  if (!normalized) {
+    const error = new Error("GEMINI_INVALID_IMAGE_DATA");
+    error.code = "GEMINI_INVALID_IMAGE_DATA";
+    throw error;
+  }
+
   return {
-    mimeType: match[1].trim(),
-    data: match[2].trim(),
+    mimeType: normalized.mimeType,
+    data: normalized.base64,
   };
 }
 
@@ -420,7 +498,6 @@ function isRetryableGeminiError(error) {
   const message =
     String(error?.message || "").toLowerCase();
 
-  // أخطاء الإعدادات والمدخلات لا يعاد تنفيذها.
   if (
     code.includes("MISSING") ||
     code.includes("EMPTY_CONTENT") ||
@@ -630,7 +707,7 @@ async function generateGeminiImageOnce({
 
   return {
     imageDataUrl:
-      `data:${image.mimeType};base64,${image.base64}`,
+      \`data:\${image.mimeType};base64,\${image.base64}\`,
 
     mimeType: image.mimeType,
     model,
