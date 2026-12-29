@@ -40,17 +40,27 @@ function isForcedFallback(request) {
   if (!request) return false;
 
   try {
-    const value = (request.headers.get("X-Sa7bi-Force-Fallback") || "")
+    const value = (
+      request.headers.get("X-Sa7bi-Force-Fallback") || ""
+    )
       .trim()
       .toLowerCase();
 
-    if (["1", "true", "yes"].includes(value)) return true;
+    if (["1", "true", "yes"].includes(value)) {
+      return true;
+    }
 
-    const provider = (new URL(request.url).searchParams.get("provider") || "")
+    const provider = (
+      new URL(request.url).searchParams.get("provider") || ""
+    )
       .trim()
       .toLowerCase();
 
-    return ["workers", "workers-ai", "fallback"].includes(provider);
+    return [
+      "workers",
+      "workers-ai",
+      "fallback",
+    ].includes(provider);
   } catch (_) {
     return false;
   }
@@ -70,40 +80,73 @@ function normalizeMessages(messages) {
     message &&
     typeof message === "object" &&
     typeof message.content === "string" &&
-    message.content.trim(),
+    message.content.trim()
   );
 }
 
-function buildVisionQuestion({ instructions, messages, imagePrompt }) {
+function normalizeImageReferences(imageDataUrls) {
+  if (!Array.isArray(imageDataUrls)) {
+    return [];
+  }
+
+  return imageDataUrls.filter(
+    (item) =>
+      typeof item === "string" &&
+      item.trim().length > 0
+  );
+}
+
+function buildVisionQuestion({
+  instructions,
+  messages,
+  imagePrompt,
+}) {
   const rows = [];
 
-  if (typeof instructions === "string" && instructions.trim()) {
-    rows.push(`تعليمات المساعد:\n${instructions.trim().slice(0, 5000)}`);
+  if (
+    typeof instructions === "string" &&
+    instructions.trim()
+  ) {
+    rows.push(
+      `تعليمات المساعد:\n${instructions.trim().slice(0, 5000)}`
+    );
   }
 
   const conversation = normalizeMessages(messages)
     .slice(-8)
     .map((message) => {
-      const role = message.role === "assistant" ? "المساعد" : "المستخدم";
+      const role =
+        message.role === "assistant"
+          ? "المساعد"
+          : "المستخدم";
+
       return `${role}: ${message.content.trim()}`;
     });
 
   if (conversation.length) {
-    rows.push(`طلب المستخدم وسياق المحادثة:\n${conversation.join("\n")}`);
-  } else if (typeof imagePrompt === "string" && imagePrompt.trim()) {
+    rows.push(
+      `طلب المستخدم وسياق المحادثة:\n${conversation.join("\n")}`
+    );
+  } else if (
+    typeof imagePrompt === "string" &&
+    imagePrompt.trim()
+  ) {
     rows.push(imagePrompt.trim());
   }
 
   rows.push(
-    "حلل الصورة الفعلية المرفقة. اذكر العناصر والنصوص الواضحة، وافصل بين ما تراه وما لا تستطيع التأكد منه. لا تخترع تفاصيل.",
+    "حلل الصورة الفعلية المرفقة. اذكر العناصر والنصوص الواضحة، وافصل بين ما تراه وما لا تستطيع التأكد منه. لا تخترع تفاصيل."
   );
 
   return rows.join("\n\n").slice(0, 12000);
 }
 
 /**
- * Run text chat or image analysis. Images are analysed one by one by Moondream
- * when Gemini is unavailable, then combined into one user-facing answer.
+ * Run text chat or image analysis.
+ *
+ * Images are analysed one by one by Moondream
+ * when Gemini is unavailable, then combined
+ * into one user-facing answer.
  */
 export async function runTextOrVisionWithFallback({
   request,
@@ -114,15 +157,17 @@ export async function runTextOrVisionWithFallback({
   imagePrompt = "",
   maxOutputTokens = 1200,
 } = {}) {
-  const images = Array.isArray(imageDataUrls)
-    ? imageDataUrls.filter((item) => typeof item === "string" && item.trim())
-    : [];
+  const images = normalizeImageReferences(imageDataUrls);
 
   const cleanMessages = normalizeMessages(messages);
   const forcedFallback = isForcedFallback(request);
+
   let geminiFailure = null;
 
-  if (!forcedFallback && isGeminiConfigured(env)) {
+  if (
+    !forcedFallback &&
+    isGeminiConfigured(env)
+  ) {
     try {
       const result = await generateGeminiText({
         env,
@@ -133,7 +178,10 @@ export async function runTextOrVisionWithFallback({
         maxOutputTokens,
       });
 
-      if (typeof result?.answer === "string" && result.answer.trim()) {
+      if (
+        typeof result?.answer === "string" &&
+        result.answer.trim()
+      ) {
         return {
           answer: result.answer.trim(),
           provider: "gemini",
@@ -183,13 +231,14 @@ export async function runTextOrVisionWithFallback({
         answer,
         provider: "cloudflare-workers-ai",
         fallback: true,
-        fallbackReason: geminiFailure || forcedFallbackReason(),
+        fallbackReason:
+          geminiFailure || forcedFallbackReason(),
         model: result.model || null,
         raw: result.raw,
       };
     } catch (error) {
-      // index.js releases the request's reserved Credits before returning
-      // this exact code to Flutter. The client may then offer a user retry.
+      // index.js releases reserved Credits before returning
+      // this exact code to Flutter.
       const wrapped = new Error("ALL_AI_PROVIDERS_FAILED");
       wrapped.code = "ALL_AI_PROVIDERS_FAILED";
       wrapped.cause = {
@@ -214,14 +263,20 @@ export async function runTextOrVisionWithFallback({
   const answers = [];
 
   try {
-    for (let index = 0; index < images.length; index += 1) {
+    for (
+      let index = 0;
+      index < images.length;
+      index += 1
+    ) {
       const result = await generateMoondreamVision({
         env,
         imageDataUrl: images[index],
         question,
       });
 
-      if (result.answer) answers.push(result.answer);
+      if (result.answer) {
+        answers.push(result.answer);
+      }
     }
   } catch (error) {
     const wrapped = new Error("ALL_AI_PROVIDERS_FAILED");
@@ -240,13 +295,19 @@ export async function runTextOrVisionWithFallback({
 
   const answer = answers.length === 1
     ? answers[0]
-    : answers.map((item, index) => `الصورة ${index + 1}:\n${item}`).join("\n\n");
+    : answers
+        .map(
+          (item, index) =>
+            `الصورة ${index + 1}:\n${item}`
+        )
+        .join("\n\n");
 
   return {
     answer,
     provider: "cloudflare-workers-ai",
     fallback: true,
-    fallbackReason: geminiFailure || forcedFallbackReason(),
+    fallbackReason:
+      geminiFailure || forcedFallbackReason(),
     model: MOONDREAM_VISION_MODEL,
     raw: {
       imageCount: images.length,
@@ -272,31 +333,40 @@ export async function runImageWithFallback({
 } = {}) {
   const forcedFallback = isForcedFallback(request);
 
+  // Any non-empty supplied image is treated as a reference.
+  // Invalid reference data must never silently become
+  // a new text-to-image FLUX request.
+  const referenceImages =
+    normalizeImageReferences(imageDataUrls);
+
   const hasReferenceImages =
-    Array.isArray(imageDataUrls) &&
-    imageDataUrls.some((item) =>
-      typeof item === "string" &&
-      /^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+$/i.test(
-        item.trim(),
-      ),
-    );
+    referenceImages.length > 0;
 
   let geminiFailure = null;
 
   // FLUX.1 schnell does not accept reference images.
   // Never turn an edit request into an unrelated new image.
-  if (forcedFallback && hasReferenceImages) {
-    const error = new Error("IMAGE_EDIT_FALLBACK_UNSUPPORTED");
+  if (
+    forcedFallback &&
+    hasReferenceImages
+  ) {
+    const error = new Error(
+      "IMAGE_EDIT_FALLBACK_UNSUPPORTED"
+    );
+
     error.code = "IMAGE_EDIT_FALLBACK_UNSUPPORTED";
     throw error;
   }
 
-  if (!forcedFallback && isGeminiConfigured(env)) {
+  if (
+    !forcedFallback &&
+    isGeminiConfigured(env)
+  ) {
     try {
       const result = await generateGeminiImage({
         env,
         prompt,
-        imageDataUrls,
+        imageDataUrls: referenceImages,
         aspectRatio,
         imageSize,
       });
@@ -328,16 +398,21 @@ export async function runImageWithFallback({
     };
   }
 
-  // A reference-image edit must never fall through to text-to-image FLUX.
+  // A reference-image edit must never fall through to FLUX.
   if (hasReferenceImages) {
     const error = new Error("IMAGE_EDIT_FAILED");
     error.code = "IMAGE_EDIT_FAILED";
-    error.cause = geminiFailure || forcedFallbackReason();
+    error.cause =
+      geminiFailure || forcedFallbackReason();
+
     throw error;
   }
 
-  // FLUX fallback is allowed only when there is no reference image.
-  const result = await generateWorkersImage({ env, prompt });
+  // FLUX fallback is allowed only when no reference was supplied.
+  const result = await generateWorkersImage({
+    env,
+    prompt,
+  });
 
   if (!result?.imageDataUrl) {
     const error = new Error("WORKERS_IMAGE_EMPTY");
@@ -350,7 +425,8 @@ export async function runImageWithFallback({
     mimeType: result.mimeType || "image/jpeg",
     provider: "cloudflare-workers-ai",
     fallback: true,
-    fallbackReason: geminiFailure || forcedFallbackReason(),
+    fallbackReason:
+      geminiFailure || forcedFallbackReason(),
     model: result.model || null,
     text: "",
     raw: result.raw,
@@ -366,10 +442,12 @@ export function getAIStatus(env) {
     ok: geminiConfigured || workersConfigured,
     primary: "gemini",
     fallback: "cloudflare-workers-ai",
+
     gemini: {
       configured: geminiConfigured,
       models: getGeminiModels(env),
     },
+
     workersAI: {
       configured: workersConfigured,
       models: {
@@ -377,10 +455,12 @@ export function getAIStatus(env) {
         vision: MOONDREAM_VISION_MODEL,
       },
     },
+
     capabilities: {
       text: geminiConfigured || workersConfigured,
       vision: geminiConfigured || workersConfigured,
-      imageGeneration: geminiConfigured || workersConfigured,
+      imageGeneration:
+        geminiConfigured || workersConfigured,
     },
   };
 }
