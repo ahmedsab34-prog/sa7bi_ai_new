@@ -1,3 +1,4 @@
+
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -1068,7 +1069,8 @@ class AiService {
       return null;
     }
   }
-    static Future<List<PodcastEpisode>>
+
+  static Future<List<PodcastEpisode>>
       getPodcastEpisodes({
     required String feedUrl,
     int limit = 100,
@@ -1805,10 +1807,10 @@ class AiService {
     );
 
     return uri != null &&
-        (
-          uri.scheme == 'http' ||
-          uri.scheme == 'https'
-        );
+        uri.scheme.toLowerCase() == 'https' &&
+        uri.hasAuthority &&
+        uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty;
   }
 
   static Map<String, dynamic>?
