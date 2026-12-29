@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 
 import '../services/chat_controller.dart';
@@ -10,9 +9,9 @@ import 'chat_message_list.dart';
 import 'chat_status_header.dart';
 import 'credits_status.dart';
 import 'rewarded_ad_button.dart';
-import 'sa7bi_hero_sticker_kit.dart';
+import 'social_sticker_kit.dart';
 
-/// جسم شاشة المحادثة مع ربط ملصقات HERO بالمحادثة نفسها.
+/// جسم شاشة المحادثة مع دعم الملصقات التقليدية.
 class ChatScreenBody extends StatelessWidget {
   final ChatController chatController;
   final ProfileService profileService;
@@ -66,7 +65,8 @@ class ChatScreenBody extends StatelessWidget {
   Future<void> _pickSticker(BuildContext context) async {
     if (!enabled || chatController.isLoading) return;
 
-    final token = await Sa7biHeroStickerPicker.show(context);
+    final sticker = await Sa7biStickerPicker.show(context);
+    final token = sticker?.toMessageText();
 
     if (!context.mounted ||
         token == null ||
