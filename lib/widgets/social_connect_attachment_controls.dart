@@ -8,7 +8,7 @@ import '../services/social_community_service.dart';
 import '../services/social_messaging_attachments.dart';
 import '../services/social_messaging_service.dart';
 import '../services/social_voice_recording_service.dart';
-import 'sa7bi_hero_sticker_kit.dart';
+import 'social_sticker_kit.dart';
 
 /// أدوات إرسال الملصقات والملفات والرسائل الصوتية في صاحبي Connect.
 class SocialConnectAttachmentControls extends StatefulWidget {
@@ -69,10 +69,14 @@ class _SocialConnectAttachmentControlsState
   Future<void> _pickSticker() async {
     if (_busy || _recording || _startPending) return;
 
-    final messageText = await Sa7biHeroStickerPicker.show(context);
-    if (!mounted || messageText == null || messageText.isEmpty) return;
+    final sticker = await Sa7biStickerPicker.show(context);
+    if (!mounted || sticker == null) return;
+
+    final messageText = sticker.toMessageText();
+    if (messageText.trim().isEmpty) return;
 
     setState(() => _busy = true);
+
     try {
       if (widget.scopeType == 'conversation') {
         await SocialMessagingService.instance.sendMessage(
@@ -113,7 +117,9 @@ class _SocialConnectAttachmentControlsState
       final selected = result.files.single;
       final path = selected.path;
       final mime =
-          SocialConnectAttachmentControls.contentTypeForFileName(selected.name);
+          SocialConnectAttachmentControls.contentTypeForFileName(
+        selected.name,
+      );
 
       if (path == null || path.trim().isEmpty) {
         _show('تعذر الوصول إلى الملف المختار.');
@@ -123,6 +129,7 @@ class _SocialConnectAttachmentControlsState
         _show('نوع الملف غير مدعوم.');
         return;
       }
+
       await _sendFile(File(path), mime);
     } catch (error) {
       if (mounted) _show(_friendly(error, 'تعذر اختيار الملف.'));
@@ -175,13 +182,21 @@ class _SocialConnectAttachmentControlsState
     File? recordedFile;
     try {
       recordedFile = await _voice.stop();
-      await _sendFile(recordedFile, 'audio/mp4', manageBusy: false);
+      await _sendFile(
+        recordedFile,
+        'audio/mp4',
+        manageBusy: false,
+      );
     } catch (error) {
-      if (mounted) _show(_friendly(error, 'تعذر إنهاء التسجيل الصوتي.'));
+      if (mounted) {
+        _show(_friendly(error, 'تعذر إنهاء التسجيل الصوتي.'));
+      }
     } finally {
       if (recordedFile != null) {
         try {
-          if (await recordedFile.exists()) await recordedFile.delete();
+          if (await recordedFile.exists()) {
+            await recordedFile.delete();
+          }
         } catch (_) {}
       }
       if (mounted) setState(() => _busy = false);
@@ -200,7 +215,9 @@ class _SocialConnectAttachmentControlsState
 
     try {
       if (!await file.exists()) {
-        throw const FileSystemException('Selected file does not exist.');
+        throw const FileSystemException(
+          'Selected file does not exist.',
+        );
       }
 
       if (widget.scopeType == 'conversation') {
@@ -221,9 +238,13 @@ class _SocialConnectAttachmentControlsState
       widget.onMessageSent();
       _show('تم إرسال المرفق بنجاح.');
     } catch (error) {
-      if (mounted) _show(_friendly(error, 'تعذر إرسال المرفق.'));
+      if (mounted) {
+        _show(_friendly(error, 'تعذر إرسال المرفق.'));
+      }
     } finally {
-      if (manageBusy && mounted) setState(() => _busy = false);
+      if (manageBusy && mounted) {
+        setState(() => _busy = false);
+      }
     }
   }
 
@@ -235,14 +256,19 @@ class _SocialConnectAttachmentControlsState
       final value = candidate.message;
       if (value is String && value.trim().isNotEmpty) return value;
     } catch (_) {}
+
     return fallback;
   }
 
   void _show(String message) {
     if (!mounted) return;
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message, textDirection: TextDirection.rtl),
+        content: Text(
+          message,
+          textDirection: TextDirection.rtl,
+        ),
       ),
     );
   }
@@ -257,7 +283,10 @@ class _SocialConnectAttachmentControlsState
         IconButton(
           tooltip: 'الملصقات',
           visualDensity: VisualDensity.compact,
-          constraints: const BoxConstraints(minWidth: 38, minHeight: 42),
+          constraints: const BoxConstraints(
+            minWidth: 38,
+            minHeight: 42,
+          ),
           padding: EdgeInsets.zero,
           onPressed: controlsLocked ? null : _pickSticker,
           icon: _busy
@@ -275,7 +304,10 @@ class _SocialConnectAttachmentControlsState
         IconButton(
           tooltip: 'إرفاق صورة أو ملف',
           visualDensity: VisualDensity.compact,
-          constraints: const BoxConstraints(minWidth: 38, minHeight: 42),
+          constraints: const BoxConstraints(
+            minWidth: 38,
+            minHeight: 42,
+          ),
           padding: EdgeInsets.zero,
           onPressed: controlsLocked ? null : _pickFile,
           icon: const Icon(
@@ -284,13 +316,22 @@ class _SocialConnectAttachmentControlsState
           ),
         ),
         IconButton(
-          tooltip: _recording ? 'إيقاف التسجيل وإرساله' : 'تسجيل رسالة صوتية',
+          tooltip: _recording
+              ? 'إيقاف التسجيل وإرساله'
+              : 'تسجيل رسالة صوتية',
           visualDensity: VisualDensity.compact,
-          constraints: const BoxConstraints(minWidth: 38, minHeight: 42),
+          constraints: const BoxConstraints(
+            minWidth: 38,
+            minHeight: 42,
+          ),
           padding: EdgeInsets.zero,
-          onPressed: _busy || _startPending ? null : _toggleRecording,
+          onPressed: _busy || _startPending
+              ? null
+              : _toggleRecording,
           icon: Icon(
-            _recording ? Icons.stop_circle_rounded : Icons.mic_rounded,
+            _recording
+                ? Icons.stop_circle_rounded
+                : Icons.mic_rounded,
             color: _recording
                 ? const Color(0xFFFF6868)
                 : const Color(0xFF57D99A),
