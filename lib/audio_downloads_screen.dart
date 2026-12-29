@@ -19,7 +19,7 @@ class _AudioDownloadsScreenState
   final AudioDownloadsService _downloads =
       AudioDownloadsService.instance;
 
-  StreamSubscription<PlaybackState>? _playbackSubscription;
+  StreamSubscription<MediaItem?>? _mediaItemSubscription;
 
   MediaItem? _currentItem;
   List<DownloadedAudio> _items = [];
@@ -46,12 +46,9 @@ class _AudioDownloadsScreenState
         _currentItem = handler.mediaItem.value;
       });
 
-      _playbackSubscription =
-          handler.playbackState.listen(
-        (_) {
+      _mediaItemSubscription = handler.mediaItem.listen(
+        (item) {
           if (!mounted) return;
-
-          final item = handler.mediaItem.value;
 
           if (item?.id != _currentItem?.id) {
             setState(() {
@@ -70,7 +67,7 @@ class _AudioDownloadsScreenState
 
   @override
   void dispose() {
-    _playbackSubscription?.cancel();
+    _mediaItemSubscription?.cancel();
     super.dispose();
   }
 
