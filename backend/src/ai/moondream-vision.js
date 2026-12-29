@@ -1,16 +1,28 @@
+
 /**
  * Sa7bi AI - Moondream 3.1 vision adapter for Cloudflare Workers AI.
- * Uses Cloudflare's `env.AI` binding; no API key or Worker setting is added.
+ * Uses the existing env.AI binding.
  */
 
 export const MOONDREAM_VISION_MODEL =
   "@cf/moondream/moondream3.1-9B-A2B";
 
+const MAX_ATTEMPTS = 2;
+const RETRY_DELAY_MS = 500;
+
 function createVisionError(code, details = null) {
   const error = new Error(code);
   error.code = code;
-  if (details !== null) error.details = details;
+
+  if (details !== null) {
+    error.details = details;
+  }
+
   return error;
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function normalizeImageDataUrl(value) {
@@ -19,9 +31,16 @@ function normalizeImageDataUrl(value) {
   }
 
   const image = value.trim();
-  if (!image) throw createVisionError("MOONDREAM_IMAGE_MISSING");
 
-  if (!/^data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+$/.test(image)) {
+  if (!image) {
+    throw createVisionError("MOONDREAM_IMAGE_MISSING");
+  }
+
+  if (
+    !/^data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+$/.test(
+      image
+    )
+  ) {
     throw createVisionError("MOONDREAM_INVALID_IMAGE_DATA");
   }
 
@@ -40,7 +59,10 @@ function extractAnswer(result) {
   ];
 
   for (const candidate of candidates) {
-    if (typeof candidate === "string" && candidate.trim()) {
+    if (
+      typeof candidate === "string" &&
+      candidate.trim()
+    ) {
       return candidate.trim();
     }
   }
@@ -57,34 +79,64 @@ export async function generateMoondreamVision({
     throw createVisionError("WORKERS_AI_BINDING_MISSING");
   }
 
+  // Validate before making any paid/provider request.
   const image = normalizeImageDataUrl(imageDataUrl);
+
   const cleanQuestion =
     typeof question === "string" && question.trim()
       ? question.trim().slice(0, 12000)
       : "حلل الصورة المرفقة واشرح الأشياء والنصوص الظاهرة بوضوح، ولا تخمن ما لا يظهر.";
 
-  let raw;
-  try {
-    raw = await env.AI.run(MOONDREAM_VISION_MODEL, {
-      task: "query",
-      image,
-      question: cleanQuestion,
-    });
-  } catch (cause) {
-    throw createVisionError("MOONDREAM_VISION_REQUEST_FAILED", {
-      cause: cause?.code || cause?.name || "provider_error",
-    });
+  let lastError = null;
+
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    let raw;
+
+    try {
+      raw = await env.AI.run(MOONDREAM_VISION_MODEL, {
+        task: "query",
+        image,
+        question: cleanQuestion,
+      });
+    } catch (cause) {
+      lastError = createVisionError(
+        "MOONDREAM_VISION_REQUEST_FAILED",
+        {
+          cause: cause?.code || cause?.name || "provider_error",
+          attempt,
+        }
+      );
+
+      if (attempt < MAX_ATTEMPTS) {
+        await sleep(RETRY_DELAY_MS);
+        continue;
+      }
+
+      throw lastError;
+    }
+
+    const answer = extractAnswer(raw);
+
+    if (answer) {
+      return {
+        answer,
+        model: MOONDREAM_VISION_MODEL,
+        provider: "cloudflare-workers-ai",
+        attempts: attempt,
+        raw,
+      };
+    }
+
+    lastError = createVisionError(
+      "MOONDREAM_VISION_EMPTY_RESPONSE",
+      { attempt }
+    );
+
+    if (attempt < MAX_ATTEMPTS) {
+      await sleep(RETRY_DELAY_MS);
+    }
   }
 
-  const answer = extractAnswer(raw);
-  if (!answer) {
-    throw createVisionError("MOONDREAM_VISION_EMPTY_RESPONSE");
-  }
-
-  return {
-    answer,
-    model: MOONDREAM_VISION_MODEL,
-    provider: "cloudflare-workers-ai",
-    raw,
-  };
+  throw lastError ||
+    createVisionError("MOONDREAM_VISION_EMPTY_RESPONSE");
 }
