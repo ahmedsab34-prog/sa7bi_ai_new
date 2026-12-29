@@ -804,14 +804,12 @@ export async function generateGeminiImage({
         "IMAGE",
       ],
 
-      responseFormat: {
-        image: {
-          aspectRatio:
-            normalizedRatio,
+      imageConfig: {
+        aspectRatio:
+          normalizedRatio,
 
-          imageSize:
-            normalizedSize,
-        },
+        imageSize:
+          normalizedSize,
       },
     },
   };
