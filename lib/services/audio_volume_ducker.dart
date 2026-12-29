@@ -5,11 +5,13 @@ class AudioVolumeDucker {
     double initialVolume = 1.0,
     this.duckFactor = 0.35,
   }) : _userVolume = _clamp(initialVolume) {
-    if (duckFactor < 0.0 || duckFactor > 1.0) {
+    if (!duckFactor.isFinite ||
+        duckFactor < 0.0 ||
+        duckFactor > 1.0) {
       throw ArgumentError.value(
         duckFactor,
         'duckFactor',
-        'يجب أن تكون القيمة بين 0 و1.',
+        'يجب أن تكون القيمة رقمًا محدودًا بين 0 و1.',
       );
     }
   }
