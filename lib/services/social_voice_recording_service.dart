@@ -74,6 +74,8 @@ class SocialVoiceRecordingService {
       );
     }
 
+    String? attemptedPath;
+
     try {
       await AudioFocusCoordinator.stopAllSpeech();
 
@@ -99,7 +101,7 @@ class SocialVoiceRecordingService {
 
       await voiceDirectory.create(recursive: true);
 
-      final path =
+      attemptedPath =
           '${voiceDirectory.path}/voice_${DateTime.now().microsecondsSinceEpoch}.m4a';
 
       await _recorder.start(
@@ -109,22 +111,41 @@ class SocialVoiceRecordingService {
           sampleRate: 24000,
           numChannels: 1,
         ),
-        path: path,
+        path: attemptedPath,
       );
 
-      _activePath = path;
+      _activePath = attemptedPath;
       _startedAt = DateTime.now();
       _isRecording = true;
     } on SocialVoiceRecordingException {
-      await _releaseAudioFocus();
+      await _cleanupFailedStart(attemptedPath);
       rethrow;
     } catch (error) {
-      await _releaseAudioFocus();
+      await _cleanupFailedStart(attemptedPath);
 
       throw SocialVoiceRecordingException(
         'RECORDING_START_FAILED',
         'تعذر بدء التسجيل الصوتي. تأكد من الميكروفون وحاول مرة أخرى ($error).',
       );
+    }
+  }
+
+  /// Cleans up a recorder that may have started partially.
+  Future<void> _cleanupFailedStart(String? attemptedPath) async {
+    try {
+      await _recorder.cancel();
+    } catch (_) {
+      // The native recorder may not have started.
+    } finally {
+      _isRecording = false;
+      _startedAt = null;
+      _activePath = null;
+
+      await _releaseAudioFocus();
+    }
+
+    if (attemptedPath != null) {
+      await _deleteQuietly(File(attemptedPath));
     }
   }
 
