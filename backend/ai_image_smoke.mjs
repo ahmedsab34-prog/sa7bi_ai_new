@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { runImageWithFallback } from "./src/ai/ai-router.js";
+import { generateWorkersImage } from "./src/ai/workers-ai.js";
 
 // Complete 1x1 PNG fixture.
 const PNG_BASE64 =
@@ -391,5 +392,95 @@ test(
     } finally {
       globalThis.fetch = originalFetch;
     }
+  },
+);
+
+test(
+  "FLUX accepts a complete valid PNG on the first attempt",
+  async () => {
+    const aiCalls = [];
+
+    const result = await generateWorkersImage({
+      env: {
+        AI: {
+          async run(model, input) {
+            aiCalls.push({ model, input });
+            return { image: PNG_BASE64 };
+          },
+        },
+      },
+      prompt: "Create a valid test image",
+    });
+
+    assert.equal(aiCalls.length, 1);
+    assert.equal(result.attempts, 1);
+    assert.equal(result.provider, "cloudflare-workers-ai");
+    assert.equal(result.mimeType, "image/png");
+    assert.equal(result.imageDataUrl, PNG_DATA_URL);
+  },
+);
+
+test(
+  "FLUX retries one invalid image and accepts a valid second result",
+  async () => {
+    const aiCalls = [];
+
+    const result = await generateWorkersImage({
+      env: {
+        AI: {
+          async run(model, input) {
+            aiCalls.push({ model, input });
+
+            if (aiCalls.length === 1) {
+              return { image: "not-valid-base64" };
+            }
+
+            return { image: PNG_BASE64 };
+          },
+        },
+      },
+      prompt: "Create an image and retry an invalid result",
+    });
+
+    assert.equal(aiCalls.length, 2);
+    assert.equal(result.attempts, 2);
+    assert.equal(result.provider, "cloudflare-workers-ai");
+    assert.equal(result.mimeType, "image/png");
+    assert.equal(result.imageDataUrl, PNG_DATA_URL);
+  },
+);
+
+test(
+  "FLUX rejects two invalid image results after exactly two attempts",
+  async () => {
+    const aiCalls = [];
+
+    await assert.rejects(
+      () => generateWorkersImage({
+        env: {
+          AI: {
+            async run(model, input) {
+              aiCalls.push({ model, input });
+              return { image: "not-valid-base64" };
+            },
+          },
+        },
+        prompt: "Create an image that returns invalid output",
+      }),
+      (error) => {
+        assert.equal(
+          error.code,
+          "WORKERS_IMAGE_INVALID_RESPONSE",
+        );
+
+        return true;
+      },
+    );
+
+    assert.equal(
+      aiCalls.length,
+      2,
+      "FLUX must stop after the configured two total attempts.",
+    );
   },
 );
