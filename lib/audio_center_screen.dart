@@ -131,6 +131,7 @@ class _AudioCenterScreenState
       );
     } catch (_) {}
 
+    if (!mounted) return;
     await _loadCategory();
   }
 
@@ -319,6 +320,8 @@ class _AudioCenterScreenState
         return;
       }
 
+      if (!mounted) return;
+
       setState(() {
         _switchingAudio = true;
       });
@@ -357,6 +360,73 @@ class _AudioCenterScreenState
         behavior: SnackBarBehavior.floating,
       ),
     );
+  }
+
+  // ============================================================
+  // TEXT READING
+  // ============================================================
+
+  /// يوقف أي تشغيل صوتي سابق قبل بدء قراءة النص.
+  ///
+  /// يظل اختيار الصوت الرجالي مشروطًا بتوفير محرك
+  /// Android لصوت يحمل بيانات gender صريحة.
+  Future<bool> _speakReligiousText({
+    required String text,
+    required String title,
+  }) async {
+    final cleanText = text.trim();
+
+    if (cleanText.isEmpty) {
+      _message('النص غير متاح للقراءة الصوتية.');
+      return false;
+    }
+
+    if (_switchingAudio) return false;
+
+    setState(() {
+      _switchingAudio = true;
+    });
+
+    try {
+      try {
+        await AudioController.stop();
+      } catch (_) {}
+
+      await _voice.stopSpeaking();
+
+      final ok = await _voice.speak(
+        cleanText,
+        language: 'ar-EG',
+        rate: 0.45,
+        preferMaleVoice: true,
+      );
+
+      if (!mounted) return false;
+
+      if (!ok) {
+        _message('تعذر تشغيل القراءة الصوتية.');
+        return false;
+      }
+
+      setState(() {
+        _currentTitle = title;
+        _playing = true;
+        _error = '';
+      });
+
+      return true;
+    } catch (_) {
+      if (mounted) {
+        _message('حدث خطأ أثناء تشغيل القراءة الصوتية.');
+      }
+      return false;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _switchingAudio = false;
+        });
+      }
+    }
   }
 
   // ============================================================
@@ -501,7 +571,7 @@ class _AudioCenterScreenState
                   : _currentTitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-                           style: const TextStyle(
+              style: const TextStyle(
                 color: Colors.white,
                 fontWeight: FontWeight.w700,
               ),
@@ -743,40 +813,12 @@ class _AudioCenterScreenState
       return;
     }
 
-    if (_switchingAudio) return;
+    final title = '${item.bookName} — حديث ${item.number}';
 
-    setState(() {
-      _switchingAudio = true;
-    });
-
-    try {
-      await _voice.stopSpeaking();
-
-      final ok = await _voice.speak(
-        text,
-        language: 'ar-EG',
-        rate: 0.45,
-      );
-
-      if (!mounted) return;
-
-      if (ok) {
-        setState(() {
-          _currentTitle =
-              '${item.bookName} — حديث ${item.number}';
-          _playing = true;
-          _error = '';
-        });
-      } else {
-        _message('تعذر تشغيل الحديث بالصوت.');
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _switchingAudio = false;
-        });
-      }
-    }
+    await _speakReligiousText(
+      text: text,
+      title: title,
+    );
   }
 
   Widget _hadithView() {
@@ -881,7 +923,7 @@ class _AudioCenterScreenState
               onPressed: _switchingAudio
                   ? null
                   : () => _playHadith(item),
-              icon: Icon(
+              icon: const Icon(
                 Icons.play_circle_fill_rounded,
                 color: _accent,
                 size: 38,
@@ -992,7 +1034,8 @@ class _AudioCenterScreenState
       if (mounted) {
         setState(() {
           _tafsirTextItems = [];
-          _tafsirTextError = 'تعذر تحميل التفسير النصي بسبب مشكلة في الاتصال.';
+          _tafsirTextError =
+              'تعذر تحميل التفسير النصي بسبب مشكلة في الاتصال.';
           _error = audioError;
         });
       }
@@ -1001,7 +1044,7 @@ class _AudioCenterScreenState
 
   Future<void> _ensureTafsirSuwarCatalog() async {
     if (_loadingTafsirSuwarCatalog ||
-                (_quran?.suwar.isNotEmpty ?? false)) {
+        (_quran?.suwar.isNotEmpty ?? false)) {
       return;
     }
 
@@ -1094,6 +1137,20 @@ class _AudioCenterScreenState
     );
   }
 
+  /// قراءة نتيجة التفسير النصي بصوت عربي.
+  Future<void> _playTafsirText(TafsirTextItem item) async {
+    final ayaRange = item.toAya > item.fromAya
+        ? 'الآيات ${item.fromAya} إلى ${item.toAya}'
+        : 'الآية ${item.fromAya}';
+
+    final title = 'تفسير سورة ${item.sura} — $ayaRange';
+
+    await _speakReligiousText(
+      text: item.text,
+      title: title,
+    );
+  }
+
   Widget _tafsirView() {
     final tafsirSuraItems = <QuranSura>[
       const QuranSura(id: 0, name: 'كل السور'),
@@ -1114,7 +1171,10 @@ class _AudioCenterScreenState
             IconButton(
               tooltip: 'تحديث',
               onPressed: _loading ? null : _loadTafsir,
-              icon: Icon(Icons.refresh_rounded, color: _accent),
+              icon: const Icon(
+                Icons.refresh_rounded,
+                color: _accent,
+              ),
             ),
           ],
         ),
@@ -1238,7 +1298,9 @@ class _AudioCenterScreenState
         ..._tafsirItems.map((item) => _tafsirCard(item)),
         if (_tafsirItems.isEmpty)
           _emptyText(
-            _error.isNotEmpty ? _error : 'لا توجد نتائج صوتية مطابقة حاليًا.',
+            _error.isNotEmpty
+                ? _error
+                : 'لا توجد نتائج صوتية مطابقة حاليًا.',
           ),
         const SizedBox(height: 10),
         _infoCard(
@@ -1254,13 +1316,16 @@ class _AudioCenterScreenState
     final ayaRange = item.toAya > item.fromAya
         ? 'الآيات ${item.fromAya} - ${item.toAya}'
         : 'الآية ${item.fromAya}';
+
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
         color: _card,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _accent.withValues(alpha: 0.16)),
+        border: Border.all(
+          color: _accent.withValues(alpha: 0.16),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1270,14 +1335,18 @@ class _AudioCenterScreenState
               Expanded(
                 child: Text(
                   'سورة ${item.sura} • $ayaRange',
-                  style: TextStyle(
+                  style: const TextStyle(
                     color: _accent,
                     fontWeight: FontWeight.w900,
                     fontSize: 13,
                   ),
                 ),
               ),
-              const Icon(Icons.menu_book_rounded, color: _accent, size: 19),
+              const Icon(
+                Icons.menu_book_rounded,
+                color: _accent,
+                size: 19,
+              ),
             ],
           ),
           const SizedBox(height: 10),
@@ -1291,13 +1360,31 @@ class _AudioCenterScreenState
               height: 1.85,
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: IconButton(
+              tooltip: 'استماع إلى التفسير النصي',
+              onPressed: _switchingAudio
+                  ? null
+                  : () => _playTafsirText(item),
+              icon: const Icon(
+                Icons.play_circle_fill_rounded,
+                color: _accent,
+                size: 38,
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
           const Divider(color: Colors.white12, height: 1),
           const SizedBox(height: 7),
           Text(
             'المصدر: ${item.source} • QuranEnc.com',
             textDirection: TextDirection.ltr,
-            style: const TextStyle(color: Colors.white54, fontSize: 10),
+            style: const TextStyle(
+              color: Colors.white54,
+              fontSize: 10,
+            ),
           ),
         ],
       ),
@@ -1341,7 +1428,7 @@ class _AudioCenterScreenState
         trailing: IconButton(
           tooltip: hasAudio ? 'تشغيل التفسير' : 'طلب الصوت',
           onPressed: _switchingAudio ? null : () => _playTafsir(item),
-          icon: Icon(
+          icon: const Icon(
             Icons.play_circle_fill_rounded,
             color: _accent,
             size: 38,
@@ -1472,7 +1559,7 @@ class _AudioCenterScreenState
             IconButton(
               tooltip: 'تحديث',
               onPressed: _loading ? null : _search,
-              icon: Icon(
+              icon: const Icon(
                 Icons.refresh_rounded,
                 color: _accent,
               ),
@@ -1501,7 +1588,7 @@ class _AudioCenterScreenState
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-               color: _card,
+        color: _card,
         borderRadius: BorderRadius.circular(17),
         border: Border.all(
           color: _accent.withValues(alpha: 0.12),
@@ -1558,7 +1645,7 @@ class _AudioCenterScreenState
             ),
           ),
         ),
-        trailing: Icon(
+        trailing: const Icon(
           Icons.arrow_back_ios_new_rounded,
           color: _accent,
           size: 18,
@@ -1584,7 +1671,7 @@ class _AudioCenterScreenState
               onPressed: _loadingPodcastEpisodes
                   ? null
                   : _closePodcastEpisodes,
-              icon: Icon(
+              icon: const Icon(
                 Icons.arrow_forward_rounded,
                 color: _accent,
               ),
@@ -1597,7 +1684,7 @@ class _AudioCenterScreenState
               onPressed: _loadingPodcastEpisodes
                   ? null
                   : () => _openPodcast(podcast),
-              icon: Icon(
+              icon: const Icon(
                 Icons.refresh_rounded,
                 color: _accent,
               ),
@@ -1881,6 +1968,12 @@ class _AudioCenterScreenState
           }
           break;
       }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _error = 'تعذر تنفيذ البحث. حاول مرة أخرى.';
+        });
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -1911,7 +2004,7 @@ class _AudioCenterScreenState
             IconButton(
               tooltip: 'تحديث',
               onPressed: _loading ? null : _search,
-              icon: Icon(
+              icon: const Icon(
                 Icons.refresh_rounded,
                 color: _accent,
               ),
@@ -1979,7 +2072,7 @@ class _AudioCenterScreenState
                   ),
           ),
           child: item.artwork.trim().isEmpty
-              ? Icon(
+              ? const Icon(
                   Icons.music_note_rounded,
                   color: _accent,
                 )
