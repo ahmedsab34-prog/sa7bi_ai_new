@@ -1,16 +1,14 @@
-
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
-import '../models/sa7bi_hero_chat_sticker.dart';
 import '../models/social_sticker.dart';
 import '../services/chat_theme_service.dart';
 import 'chat_ai_avatar.dart';
 import 'chat_image_viewer.dart';
-import 'sa7bi_hero_sticker_kit.dart';
+import 'social_sticker_kit.dart';
 
-/// فقاعة الرسائل مع دعم الصور والملصقات القديمة والجديدة.
+/// فقاعة الرسائل مع دعم الصور والملصقات التقليدية.
 class ChatMessageBubble extends StatelessWidget {
   final String text;
   final bool isUser;
@@ -34,6 +32,26 @@ class ChatMessageBubble extends StatelessWidget {
     this.isLoading = false,
     this.avatarSize = 32,
   });
+
+  static const String _legacyHeroPrefix = 'SA7BI_HERO_STICKER_V1:';
+
+  bool _isStickerMessage(String value) {
+    return Sa7biSticker.tryParse(value) != null ||
+        value.startsWith(_legacyHeroPrefix);
+  }
+
+  Widget _buildSticker(String value) {
+    if (value.startsWith(_legacyHeroPrefix)) {
+      return const _UnavailableLegacySticker();
+    }
+
+    final sticker = Sa7biSticker.tryParse(value);
+    if (sticker != null) {
+      return Sa7biStickerMessageView(sticker: sticker);
+    }
+
+    return _buildText(value);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -72,11 +90,6 @@ class ChatMessageBubble extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  bool _isStickerMessage(String value) {
-    return Sa7biHeroChatSticker.tryParse(value) != null ||
-        Sa7biSticker.tryParse(value) != null;
   }
 
   Widget _buildBubble(BuildContext context, String safeText) {
@@ -126,9 +139,7 @@ class ChatMessageBubble extends StatelessWidget {
           if (safeText.isNotEmpty) ...[
             if (imageBytes != null) const SizedBox(height: 6),
             if (isSticker)
-              Sa7biHeroChatStickerMessageView(
-                messageText: safeText,
-              )
+              _buildSticker(safeText)
             else
               _buildText(safeText),
           ],
@@ -299,6 +310,44 @@ class ChatMessageBubble extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _UnavailableLegacySticker extends StatelessWidget {
+  const _UnavailableLegacySticker();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: 9,
+      ),
+      decoration: BoxDecoration(
+        color: const Color(0xFF263247),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white12),
+      ),
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.sticky_note_2_outlined,
+            color: Colors.white54,
+            size: 19,
+          ),
+          SizedBox(width: 7),
+          Text(
+            'ملصق سابق غير متاح',
+            style: TextStyle(
+              color: Colors.white70,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
