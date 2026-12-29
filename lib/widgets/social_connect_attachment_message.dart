@@ -6,10 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../audio_player_service.dart';
-import '../models/sa7bi_hero_chat_sticker.dart';
 import '../models/social_sticker.dart';
 import '../services/social_attachment_service.dart';
-import 'sa7bi_hero_sticker_kit.dart';
 import 'social_sticker_kit.dart';
 
 class SocialConnectAttachmentMessageView extends StatefulWidget {
@@ -29,6 +27,8 @@ class SocialConnectAttachmentMessageView extends StatefulWidget {
 
 class _SocialConnectAttachmentMessageViewState
     extends State<SocialConnectAttachmentMessageView> {
+  static const String _legacyStickerPrefix = 'SA7BI_HERO_STICKER_V1:';
+
   SocialAttachmentMessage? _envelope;
   Future<File>? _download;
 
@@ -59,19 +59,15 @@ class _SocialConnectAttachmentMessageViewState
 
   @override
   Widget build(BuildContext context) {
-    // Keep all previous static sticker tokens working in private and group chats.
+    // Keep traditional stickers available in private and group chats.
     final classicSticker = Sa7biSticker.tryParse(widget.messageText);
     if (classicSticker != null) {
       return Sa7biStickerMessageView(sticker: classicSticker);
     }
 
-    // New tokens show an actual animated GIF, or a tappable 3D character card.
-    final heroSticker = Sa7biHeroChatSticker.tryParse(widget.messageText);
-    if (heroSticker != null) {
-      // The widget accepts the encoded message and resolves the sticker itself.
-      return Sa7biHeroChatStickerMessageView(
-        messageText: widget.messageText,
-      );
+    // Old character sticker messages remain readable without showing images.
+    if (widget.messageText.startsWith(_legacyStickerPrefix)) {
+      return const _UnavailableLegacySticker();
     }
 
     final envelope = _envelope;
@@ -119,6 +115,41 @@ class _SocialConnectAttachmentMessageViewState
           file: snapshot.data!,
         );
       },
+    );
+  }
+}
+
+class _UnavailableLegacySticker extends StatelessWidget {
+  const _UnavailableLegacySticker();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: const Color(0xFF263247),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white12),
+      ),
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.sticky_note_2_outlined,
+            color: Colors.white54,
+            size: 19,
+          ),
+          SizedBox(width: 7),
+          Text(
+            'ملصق سابق غير متاح',
+            style: TextStyle(
+              color: Colors.white70,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -200,13 +231,14 @@ class _SocialAttachmentPreview extends StatelessWidget {
 
   String _formatSize(int bytes) {
     if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    }
     return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 }
 
-/// Uses the app's central background audio player; it does not create another
-/// just_audio player for every voice message.
+/// Uses the app's central background audio player.
 class _InlineAudioAttachment extends StatefulWidget {
   const _InlineAudioAttachment({
     required this.file,
@@ -226,6 +258,7 @@ class _InlineAudioAttachmentState extends State<_InlineAudioAttachment> {
     try {
       final handler = AudioController.handler;
       final currentId = handler?.mediaItem.value?.id;
+
       if (currentId == widget.file.path) {
         final isPlaying = handler?.playbackState.value.playing ?? false;
         if (isPlaying) {
