@@ -217,6 +217,31 @@ class AudioDownloadsService {
   final http.Client _client = http.Client();
   final Set<String> _activeDownloads = <String>{};
 
+  // Serialize metadata read-modify-write operations without serializing
+  // the actual network downloads.
+  Future<void> _metadataTail = Future<void>.value();
+
+  Future<T> _runMetadataExclusive<T>(
+    Future<T> Function() operation,
+  ) {
+    final completer = Completer<T>();
+    final previous = _metadataTail;
+
+    _metadataTail = () async {
+      try {
+        await previous;
+      } catch (_) {}
+
+      try {
+        completer.complete(await operation());
+      } catch (error, stackTrace) {
+        completer.completeError(error, stackTrace);
+      }
+    }();
+
+    return completer.future;
+  }
+
   static bool isSupportedSourceUrl(String source) {
     final uri = Uri.tryParse(source.trim());
 
@@ -336,7 +361,8 @@ class AudioDownloadsService {
         valid.add(item);
       }
 
-      await _savePartials(valid);
+      // Loading is intentionally read-only. Persisting cleanup here could
+      // overwrite a concurrent download's newer metadata.
       return valid;
     } catch (_) {
       return <_PartialDownload>[];
@@ -356,33 +382,37 @@ class AudioDownloadsService {
 
   Future<void> _upsertPartial(
     _PartialDownload partial,
-  ) async {
-    final items = await _loadPartials();
+  ) {
+    return _runMetadataExclusive(() async {
+      final items = await _loadPartials();
 
-    items.removeWhere(
-      (item) =>
-          item.id == partial.id ||
-          item.sourceUrl == partial.sourceUrl,
-    );
+      items.removeWhere(
+        (item) =>
+            item.id == partial.id ||
+            item.sourceUrl == partial.sourceUrl,
+      );
 
-    items.add(partial);
-    await _savePartials(items);
+      items.add(partial);
+      await _savePartials(items);
+    });
   }
 
   Future<void> _removePartial(
     _PartialDownload partial, {
     bool deleteFile = false,
-  }) async {
-    if (deleteFile) {
-      try {
-        final file = File(partial.filePath);
-        if (await file.exists()) await file.delete();
-      } catch (_) {}
-    }
+  }) {
+    return _runMetadataExclusive(() async {
+      if (deleteFile) {
+        try {
+          final file = File(partial.filePath);
+          if (await file.exists()) await file.delete();
+        } catch (_) {}
+      }
 
-    final items = await _loadPartials();
-    items.removeWhere((item) => item.id == partial.id);
-    await _savePartials(items);
+      final items = await _loadPartials();
+      items.removeWhere((item) => item.id == partial.id);
+      await _savePartials(items);
+    });
   }
 
   Future<_PartialDownload> _newPartial(
@@ -882,15 +912,17 @@ class AudioDownloadsService {
       artUri: source.artUri?.toString(),
     );
 
-    final latestItems = await getDownloads();
+    await _runMetadataExclusive(() async {
+      final latestItems = await getDownloads();
 
-    latestItems.removeWhere(
-      (item) => item.sourceUrl == partial.sourceUrl,
-    );
+      latestItems.removeWhere(
+        (item) => item.sourceUrl == partial.sourceUrl,
+      );
 
-    latestItems.insert(0, downloaded);
+      latestItems.insert(0, downloaded);
+      await _saveDownloads(latestItems);
+    });
 
-    await _saveDownloads(latestItems);
     await _removePartial(partial);
 
     return downloaded;
@@ -957,37 +989,39 @@ class AudioDownloadsService {
     }
   }
 
-  Future<void> deleteDownload(String id) async {
-    final items = await getDownloads();
+  Future<void> deleteDownload(String id) {
+    return _runMetadataExclusive(() async {
+      final items = await getDownloads();
 
-    DownloadedAudio? target;
+      DownloadedAudio? target;
 
-    for (final item in items) {
-      if (item.id == id) {
-        target = item;
-        break;
-      }
-    }
-
-    if (target != null) {
-      try {
-        final file = File(target.filePath);
-
-        if (await file.exists()) {
-          await file.delete();
+      for (final item in items) {
+        if (item.id == id) {
+          target = item;
+          break;
         }
-      } catch (_) {
-        throw const AudioDownloadException(
-          'تعذر حذف الملف من مساحة التطبيق.',
-        );
       }
-    }
 
-    final remaining = items
-        .where((item) => item.id != id)
-        .toList(growable: false);
+      if (target != null) {
+        try {
+          final file = File(target.filePath);
 
-    await _saveDownloads(remaining);
+          if (await file.exists()) {
+            await file.delete();
+          }
+        } catch (_) {
+          throw const AudioDownloadException(
+            'تعذر حذف الملف من مساحة التطبيق.',
+          );
+        }
+      }
+
+      final remaining = items
+          .where((item) => item.id != id)
+          .toList(growable: false);
+
+      await _saveDownloads(remaining);
+    });
   }
 
   Future<void> deletePartialDownload(String sourceUrl) async {
