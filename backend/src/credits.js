@@ -429,9 +429,12 @@ export class Sa7biCredits
      ======================================================= */
 
   cleanupExpiredReservations() {
+    // An expired reservation may already have reached the AI provider.
+    // Keep its cost reserved until the outcome is explicitly resolved.
     this.ctx.storage.sql.exec(
       `
-      DELETE FROM reservations
+      UPDATE reservations
+      SET state = 'expired_unknown'
       WHERE state = 'reserved'
         AND expires_at <= ?
       `,
@@ -453,7 +456,11 @@ export class Sa7biCredits
               0
             ) AS total
           FROM reservations
-          WHERE state = 'reserved'
+          WHERE state IN (
+            'reserved',
+            'unknown',
+            'expired_unknown'
+          )
         `)
         .toArray();
 
@@ -837,6 +844,16 @@ export class Sa7biCredits
     }
 
     if (
+      reservation.state === "unknown" ||
+      reservation.state === "expired_unknown"
+    ) {
+      return {
+        ok: false,
+        error: "RESERVATION_OUTCOME_UNKNOWN",
+      };
+    }
+
+    if (
       reservation.state !==
       "reserved"
     ) {
@@ -856,17 +873,16 @@ export class Sa7biCredits
       this.ctx.storage.sql.exec(
         `
         UPDATE reservations
-        SET state = 'released'
+        SET state = 'expired_unknown'
         WHERE request_id = ?
+          AND state = 'reserved'
         `,
         normalizedRequestId
       );
 
       return {
         ok: false,
-
-        error:
-          "RESERVATION_EXPIRED",
+        error: "RESERVATION_OUTCOME_UNKNOWN",
       };
     }
 
@@ -951,7 +967,7 @@ export class Sa7biCredits
      RELEASE
      ======================================================= */
 
-  release(requestId) {
+  release(requestId, { safeToRetry = false } = {}) {
     const normalizedRequestId =
       normalizeRequestId(
         requestId
@@ -1028,30 +1044,63 @@ export class Sa7biCredits
       };
     }
 
+    if (
+      reservation.state === "unknown" ||
+      reservation.state === "expired_unknown"
+    ) {
+      return {
+        ok: false,
+        error: "RESERVATION_OUTCOME_UNKNOWN",
+      };
+    }
+
+    if (reservation.state !== "reserved") {
+      return {
+        ok: false,
+        error: "RESERVATION_NOT_ACTIVE",
+      };
+    }
+
+    if (Number(reservation.expires_at) <= Date.now()) {
+      this.ctx.storage.sql.exec(
+        `
+        UPDATE reservations
+        SET state = 'expired_unknown'
+        WHERE request_id = ?
+          AND state = 'reserved'
+        `,
+        normalizedRequestId
+      );
+
+      return {
+        ok: false,
+        error: "RESERVATION_OUTCOME_UNKNOWN",
+      };
+    }
+
+    const nextState =
+      safeToRetry === true
+        ? "retryable"
+        : "unknown";
+
     this.ctx.storage.sql.exec(
       `
       UPDATE reservations
-      SET state = 'retryable'
+      SET state = ?
       WHERE request_id = ?
         AND state = 'reserved'
       `,
+      nextState,
       normalizedRequestId
     );
 
     return {
       ok: true,
-
       released: true,
-
-      retryable: true,
-
-      cost:
-        Number(
-          reservation.cost
-        ),
-
-      balance:
-        this.getState(),
+      retryable: nextState === "retryable",
+      outcomeUnknown: nextState === "unknown",
+      cost: Number(reservation.cost),
+      balance: this.getState(),
     };
   }
 
@@ -1303,7 +1352,11 @@ export class Sa7biCredits
       ) {
         return json(
           this.release(
-            body.requestId
+            body.requestId,
+            {
+              safeToRetry:
+                body.safeToRetry === true,
+            }
           )
         );
       }
@@ -1521,6 +1574,7 @@ export async function releaseCredits(
   {
     deviceId,
     requestId,
+    safeToRetry = false,
   }
 ) {
   const object =
@@ -1544,6 +1598,7 @@ export async function releaseCredits(
           body:
             JSON.stringify({
               requestId,
+              safeToRetry: safeToRetry === true,
             }),
         }
       )
