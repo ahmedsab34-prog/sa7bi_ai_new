@@ -21,20 +21,6 @@
 // ---------
 // Rewarded-ad credits are NOT granted from the client
 // and are NOT exposed through a normal client reward route.
-//
-// The Flutter app only:
-//   1. shows the rewarded ad
-//   2. sends its stable device ID through custom_data
-//   3. waits for Google's verified SSV callback
-//
-// Google SSV -> admob-ssv.js -> credits.js
-//
-// This prevents the client from simply calling an endpoint
-// and giving itself free credits.
-
-/* =========================================================
-   IMPORTS
-   ========================================================= */
 
 import {
   CREDIT_COSTS,
@@ -58,18 +44,6 @@ export const CREDIT_REQUEST_HEADER =
    DEVICE ID
    ========================================================= */
 
-/**
- * Reads the stable Sa7bi device identifier.
- *
- * Preferred:
- *   X-Sa7bi-Device-Id
- *
- * Fallback:
- *   body.deviceId
- *   body.device_id
- *
- * The ID is limited to 128 characters.
- */
 export function getCreditDeviceId(
   request,
   body = {},
@@ -109,21 +83,6 @@ export function getCreditDeviceId(
    REQUEST ID
    ========================================================= */
 
-/**
- * Reads the request ID used for credit idempotency.
- *
- * Preferred:
- *   X-Sa7bi-Request-Id
- *
- * Fallback:
- *   body.requestId
- *   body.request_id
- *
- * If the client does not provide one, a UUID is generated.
- *
- * The Flutter client normally sends a UUID for every AI
- * request, so retries of the same request can be identified.
- */
 export function getCreditRequestId(
   request,
   body = {},
@@ -181,11 +140,6 @@ export function normalizeCreditOperation(
    OPERATION → CREDIT COST
    ========================================================= */
 
-/**
- * Returns the configured server-side cost.
- *
- * CREDIT_COSTS remains the single source of truth.
- */
 export function getCreditCost(
   operation,
 ) {
@@ -205,18 +159,6 @@ export function getCreditCost(
    CHAT → CREDIT OPERATION
    ========================================================= */
 
-/**
- * Determines the credit operation for /v1/chat.
- *
- * Priority:
- *
- * 1. Video analysis
- * 2. Image analysis
- * 3. Normal text
- *
- * This means a video request remains a video operation
- * even if extracted frames/images are also supplied.
- */
 export function getChatCreditOperation(
   body = {},
   imageDataUrls = [],
@@ -244,15 +186,6 @@ export function getChatCreditOperation(
    IMAGE → CREDIT OPERATION
    ========================================================= */
 
-/**
- * Determines whether /v1/image is:
- *
- *   image_generation
- *
- * or:
- *
- *   image_edit
- */
 export function getImageCreditOperation(
   imageDataUrls = [],
 ) {
@@ -299,12 +232,6 @@ export function requireCreditIdentity(
    GET SERVER BALANCE
    ========================================================= */
 
-/**
- * Reads the authoritative balance from the Durable Object.
- *
- * The client-side cached balance is never treated as the
- * source of truth.
- */
 export async function handleCreditsBalance(
   request,
   env,
@@ -336,27 +263,6 @@ export async function handleCreditsBalance(
    RESERVE AI CREDITS
    ========================================================= */
 
-/**
- * Reservation lifecycle:
- *
- *       RESERVE
- *          |
- *          v
- *       AI WORK
- *       /     \
- *      /       \
- * SUCCESS     FAILURE
- *    |           |
- *    v           v
- * COMMIT      RELEASE
- *
- * Credits are therefore not permanently consumed merely
- * because a request started.
- *
- * Duplicate protection:
- * If the same request ID already has an active reservation,
- * do not allow the caller to start the AI operation again.
- */
 export async function reserveAIRequestCredits(
   request,
   env,
@@ -432,11 +338,6 @@ export async function reserveAIRequestCredits(
       cost,
   };
 
-  // IMPORTANT:
-  // credits.js returns alreadyReserved=true when this
-  // request ID already has a live reservation.
-  // Treat that as a conflict so index.js returns HTTP 409
-  // instead of running the AI provider a second time.
   if (
     result?.ok === true &&
     result?.alreadyReserved === true
@@ -464,9 +365,6 @@ export async function reserveAIRequestCredits(
    COMMIT AI CREDITS
    ========================================================= */
 
-/**
- * Called ONLY after a successful AI response.
- */
 export async function commitAIRequestCredits(
   request,
   env,
@@ -520,9 +418,19 @@ export async function commitAIRequestCredits(
    ========================================================= */
 
 /**
- * Called when the AI request fails after reservation.
+ * Releases a reservation only when the caller explicitly
+ * confirms that the provider operation did not start.
  *
- * The reserved credits are returned.
+ * safeToRetry:
+ *   true  = confirmed failure before provider invocation.
+ *   false = default; outcome may be unknown.
+ *
+ * IMPORTANT:
+ * A network timeout, connection reset, or lost response
+ * after provider invocation must NOT be marked retryable.
+ *
+ * credits.js must implement the matching safeToRetry
+ * parameter and preserve unknown request states.
  */
 export async function releaseAIRequestCredits(
   request,
@@ -530,6 +438,7 @@ export async function releaseAIRequestCredits(
   {
     body = {},
     requestId,
+    safeToRetry = false,
   } = {},
 ) {
   const identity =
@@ -549,6 +458,11 @@ export async function releaseAIRequestCredits(
       body,
     );
 
+  // Only an explicit boolean true is accepted.
+  // Missing, null, strings, and other values remain false.
+  const confirmedSafeToRetry =
+    safeToRetry === true;
+
   const result =
     await releaseCredits(
       env,
@@ -558,6 +472,9 @@ export async function releaseAIRequestCredits(
 
         requestId:
           finalRequestId,
+
+        safeToRetry:
+          confirmedSafeToRetry,
       },
     );
 
@@ -569,6 +486,9 @@ export async function releaseAIRequestCredits(
 
     requestId:
       finalRequestId,
+
+    safeToRetry:
+      confirmedSafeToRetry,
   };
 }
 
@@ -576,10 +496,6 @@ export async function releaseAIRequestCredits(
    BUILD CREDIT CONTEXT
    ========================================================= */
 
-/**
- * Creates the normalized server-side context used by
- * higher-level Worker routing.
- */
 export function buildCreditContext(
   request,
   body = {},
@@ -671,6 +587,12 @@ export function creditErrorStatus(
     case "RESERVATION_EXPIRED":
       return 409;
 
+    case "REQUEST_OUTCOME_UNKNOWN":
+      return 409;
+
+    case "RESERVATION_OUTCOME_UNKNOWN":
+      return 409;
+
     case "REQUEST_ALREADY_COMMITTED":
       return 409;
 
@@ -686,11 +608,6 @@ export function creditErrorStatus(
    SAFE CREDIT SUMMARY
    ========================================================= */
 
-/**
- * Returns only safe balance fields intended for the app UI.
- *
- * Internal Durable Object details are never exposed.
- */
 export function getSafeCreditSummary(
   result,
 ) {
