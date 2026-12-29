@@ -78,7 +78,10 @@ void main() {
       ducker.beginDuck();
       ducker.beginDuck();
 
-      expect(ducker.effectiveVolume, closeTo(0.2275, 0.000001));
+      expect(
+        ducker.effectiveVolume,
+        closeTo(0.2275, 0.000001),
+      );
 
       ducker.endDuck();
       ducker.endDuck();
@@ -99,6 +102,11 @@ void main() {
         () => ducker.setUserVolume(double.infinity),
         throwsArgumentError,
       );
+
+      expect(
+        () => ducker.setUserVolume(double.negativeInfinity),
+        throwsArgumentError,
+      );
     });
 
     test('rejects an invalid duck factor', () {
@@ -111,6 +119,41 @@ void main() {
         () => AudioVolumeDucker(duckFactor: 1.1),
         throwsArgumentError,
       );
+
+      expect(
+        () => AudioVolumeDucker(duckFactor: double.nan),
+        throwsArgumentError,
+      );
+
+      expect(
+        () => AudioVolumeDucker(duckFactor: double.infinity),
+        throwsArgumentError,
+      );
+
+      expect(
+        () => AudioVolumeDucker(
+          duckFactor: double.negativeInfinity,
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('accepts boundary duck factors', () {
+      final silent = AudioVolumeDucker(
+        initialVolume: 0.8,
+        duckFactor: 0.0,
+      );
+
+      expect(silent.beginDuck(), 0.0);
+      expect(silent.endDuck(), 0.8);
+
+      final unchanged = AudioVolumeDucker(
+        initialVolume: 0.8,
+        duckFactor: 1.0,
+      );
+
+      expect(unchanged.beginDuck(), 0.8);
+      expect(unchanged.endDuck(), 0.8);
     });
   });
 }
