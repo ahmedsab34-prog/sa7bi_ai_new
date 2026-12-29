@@ -33,7 +33,20 @@ function normalizeProviderError(error) {
   return {
     code: getErrorCode(error),
     message: getErrorMessage(error),
+    providerRequestStarted:
+      error?.providerRequestStarted === true,
+    outcomeUnknown:
+      error?.outcomeUnknown === true,
+    safeToRetry:
+      error?.safeToRetry === true,
   };
+}
+
+function isAmbiguousProviderFailure(error) {
+  return (
+    error?.outcomeUnknown === true ||
+    error?.providerRequestStarted === true
+  );
 }
 
 function isForcedFallback(request) {
@@ -141,6 +154,22 @@ function buildVisionQuestion({
   return rows.join("\n\n").slice(0, 12000);
 }
 
+function ambiguousFallbackError(providerError) {
+  const error = new Error(
+    "AI_PROVIDER_OUTCOME_UNKNOWN"
+  );
+
+  error.code = "AI_PROVIDER_OUTCOME_UNKNOWN";
+  error.cause = providerError;
+
+  error.providerRequestStarted =
+    providerError?.providerRequestStarted === true;
+
+  error.outcomeUnknown = true;
+
+  return error;
+}
+
 /**
  * Run text chat or image analysis.
  *
@@ -192,10 +221,12 @@ export async function runTextOrVisionWithFallback({
         };
       }
 
-      geminiFailure = {
-        code: "GEMINI_EMPTY_RESPONSE",
-        message: "Gemini returned no usable answer.",
-      };
+      const error = new Error("GEMINI_EMPTY_RESPONSE");
+      error.code = "GEMINI_EMPTY_RESPONSE";
+      error.providerRequestStarted = true;
+      error.outcomeUnknown = true;
+
+      throw error;
     } catch (error) {
       geminiFailure = normalizeProviderError(error);
     }
@@ -203,7 +234,19 @@ export async function runTextOrVisionWithFallback({
     geminiFailure = {
       code: "GEMINI_NOT_CONFIGURED",
       message: "Gemini is not configured.",
+      providerRequestStarted: false,
+      outcomeUnknown: false,
+      safeToRetry: true,
     };
+  }
+
+  // Do not invoke another provider when Gemini may
+  // already have processed the request.
+  if (
+    geminiFailure &&
+    isAmbiguousProviderFailure(geminiFailure)
+  ) {
+    throw ambiguousFallbackError(geminiFailure);
   }
 
   if (images.length === 0) {
@@ -237,13 +280,24 @@ export async function runTextOrVisionWithFallback({
         raw: result.raw,
       };
     } catch (error) {
+      if (isAmbiguousProviderFailure(error)) {
+        throw ambiguousFallbackError(
+          normalizeProviderError(error)
+        );
+      }
+
       // index.js releases reserved Credits before returning
       // this exact code to Flutter.
       const wrapped = new Error("ALL_AI_PROVIDERS_FAILED");
       wrapped.code = "ALL_AI_PROVIDERS_FAILED";
       wrapped.cause = {
         message: getErrorCode(error),
+        providerRequestStarted:
+          error?.providerRequestStarted === true,
+        outcomeUnknown:
+          error?.outcomeUnknown === true,
       };
+
       throw wrapped;
     }
   }
@@ -279,11 +333,22 @@ export async function runTextOrVisionWithFallback({
       }
     }
   } catch (error) {
+    if (isAmbiguousProviderFailure(error)) {
+      throw ambiguousFallbackError(
+        normalizeProviderError(error)
+      );
+    }
+
     const wrapped = new Error("ALL_AI_PROVIDERS_FAILED");
     wrapped.code = "ALL_AI_PROVIDERS_FAILED";
     wrapped.cause = {
       message: getErrorCode(error),
+      providerRequestStarted:
+        error?.providerRequestStarted === true,
+      outcomeUnknown:
+        error?.outcomeUnknown === true,
     };
+
     throw wrapped;
   }
 
@@ -384,10 +449,12 @@ export async function runImageWithFallback({
         };
       }
 
-      geminiFailure = {
-        code: "GEMINI_NO_IMAGE_RESULT",
-        message: "Gemini returned no usable generated image.",
-      };
+      const error = new Error("GEMINI_NO_IMAGE_RESULT");
+      error.code = "GEMINI_NO_IMAGE_RESULT";
+      error.providerRequestStarted = true;
+      error.outcomeUnknown = true;
+
+      throw error;
     } catch (error) {
       geminiFailure = normalizeProviderError(error);
     }
@@ -395,7 +462,19 @@ export async function runImageWithFallback({
     geminiFailure = {
       code: "GEMINI_NOT_CONFIGURED",
       message: "Gemini is not configured.",
+      providerRequestStarted: false,
+      outcomeUnknown: false,
+      safeToRetry: true,
     };
+  }
+
+  // Never start FLUX if Gemini may have processed
+  // the image request and its result is unknown.
+  if (
+    geminiFailure &&
+    isAmbiguousProviderFailure(geminiFailure)
+  ) {
+    throw ambiguousFallbackError(geminiFailure);
   }
 
   // A reference-image edit must never fall through to FLUX.
@@ -408,7 +487,8 @@ export async function runImageWithFallback({
     throw error;
   }
 
-  // FLUX fallback is allowed only when no reference was supplied.
+  // FLUX fallback is allowed only when no reference was supplied
+  // and Gemini did not start an ambiguous provider request.
   const result = await generateWorkersImage({
     env,
     prompt,
