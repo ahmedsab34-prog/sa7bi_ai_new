@@ -99,6 +99,8 @@ async function geminiRequest(env, model, body) {
   } catch (cause) {
     const error = new Error("GEMINI_NETWORK_ERROR");
     error.code = "GEMINI_NETWORK_ERROR";
+    error.outcomeUnknown = true;
+    error.providerRequestStarted = true;
     error.cause =
       cause?.message ||
       cause?.name ||
@@ -113,6 +115,8 @@ async function geminiRequest(env, model, body) {
   } catch (cause) {
     const error = new Error("GEMINI_NETWORK_ERROR");
     error.code = "GEMINI_NETWORK_ERROR";
+    error.outcomeUnknown = true;
+    error.providerRequestStarted = true;
     error.cause =
       cause?.message ||
       cause?.name ||
@@ -136,6 +140,16 @@ async function geminiRequest(env, model, body) {
     error.code = "GEMINI_HTTP_ERROR";
     error.status = response.status;
     error.data = data;
+    error.providerRequestStarted = true;
+
+    // A provider HTTP response does not prove that a retry
+    // is safe. The caller must not repeat this operation
+    // unless an explicit safeToRetry flag is supplied.
+    error.outcomeUnknown =
+      response.status >= 500 ||
+      response.status === 408 ||
+      response.status === 409 ||
+      response.status === 425;
 
     throw error;
   }
@@ -413,7 +427,6 @@ function normalizeBase64Image(value, declaredMimeType = "") {
     return null;
   }
 
-  // Accept valid unpadded Base64 while rejecting impossible lengths.
   const unpadded = base64.replace(/=+$/, "");
 
   if (unpadded.length % 4 === 1) {
@@ -761,7 +774,30 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/**
+ * A provider request is not automatically safe to repeat.
+ *
+ * Network errors, timeouts, response-read failures, HTTP 5xx,
+ * and empty provider results can all happen after the provider
+ * has started processing the request.
+ *
+ * Retry is therefore disabled unless an error is explicitly
+ * marked safeToRetry by a caller that can prove no provider
+ * operation was started.
+ */
 function isRetryableGeminiError(error) {
+  if (error?.outcomeUnknown === true) {
+    return false;
+  }
+
+  if (error?.providerRequestStarted === true) {
+    return false;
+  }
+
+  if (error?.safeToRetry !== true) {
+    return false;
+  }
+
   const code =
     String(error?.code || "").toUpperCase();
 
@@ -781,7 +817,6 @@ function isRetryableGeminiError(error) {
   }
 
   return (
-    code === "GEMINI_NETWORK_ERROR" ||
     status === 408 ||
     status === 409 ||
     status === 425 ||
@@ -880,6 +915,8 @@ async function generateGeminiTextOnce({
     const error = new Error("GEMINI_EMPTY_RESPONSE");
     error.code = "GEMINI_EMPTY_RESPONSE";
     error.data = data;
+    error.providerRequestStarted = true;
+    error.outcomeUnknown = true;
     throw error;
   }
 
@@ -974,6 +1011,8 @@ async function generateGeminiImageOnce({
     error.code = "GEMINI_NO_IMAGE_RESULT";
     error.data = data;
     error.imageCount = images.length;
+    error.providerRequestStarted = true;
+    error.outcomeUnknown = true;
 
     throw error;
   }
