@@ -1,4 +1,3 @@
-
 import 'dart:async';
 import 'dart:io';
 
@@ -57,15 +56,18 @@ class _SocialConnectAttachmentControlsState
 
   bool _busy = false;
   bool _recording = false;
+  bool _startPending = false;
 
   @override
   void dispose() {
-    if (_recording) unawaited(_voice.cancel());
+    if (_recording || _startPending) {
+      unawaited(_voice.cancel());
+    }
     super.dispose();
   }
 
   Future<void> _pickSticker() async {
-    if (_busy || _recording) return;
+    if (_busy || _recording || _startPending) return;
 
     final messageText = await Sa7biHeroStickerPicker.show(context);
     if (!mounted || messageText == null || messageText.isEmpty) return;
@@ -95,7 +97,7 @@ class _SocialConnectAttachmentControlsState
   }
 
   Future<void> _pickFile() async {
-    if (_busy || _recording) return;
+    if (_busy || _recording || _startPending) return;
 
     try {
       final result = await FilePicker.platform.pickFiles(
@@ -128,19 +130,39 @@ class _SocialConnectAttachmentControlsState
   }
 
   Future<void> _toggleRecording() async {
-    if (_busy) return;
+    if (_busy || _startPending) return;
 
     if (!_recording) {
+      // Lock the controls synchronously before the first await.
+      setState(() {
+        _busy = true;
+        _startPending = true;
+      });
+
       try {
         await _voice.start();
+
         if (!mounted) {
           await _voice.cancel();
           return;
         }
-        setState(() => _recording = true);
+
+        setState(() {
+          _startPending = false;
+          _busy = false;
+          _recording = true;
+        });
+
         _show('بدأ التسجيل. اضغط الميكروفون مرة أخرى لإيقافه وإرساله.');
       } catch (error) {
-        if (mounted) _show(_friendly(error, 'تعذر بدء التسجيل الصوتي.'));
+        if (mounted) {
+          setState(() {
+            _startPending = false;
+            _busy = false;
+            _recording = false;
+          });
+          _show(_friendly(error, 'تعذر بدء التسجيل الصوتي.'));
+        }
       }
       return;
     }
@@ -172,7 +194,7 @@ class _SocialConnectAttachmentControlsState
     bool manageBusy = true,
   }) async {
     if (manageBusy) {
-      if (_busy) return;
+      if (_busy || _startPending) return;
       setState(() => _busy = true);
     }
 
@@ -227,6 +249,8 @@ class _SocialConnectAttachmentControlsState
 
   @override
   Widget build(BuildContext context) {
+    final controlsLocked = _busy || _recording || _startPending;
+
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -235,7 +259,7 @@ class _SocialConnectAttachmentControlsState
           visualDensity: VisualDensity.compact,
           constraints: const BoxConstraints(minWidth: 38, minHeight: 42),
           padding: EdgeInsets.zero,
-          onPressed: _busy || _recording ? null : _pickSticker,
+          onPressed: controlsLocked ? null : _pickSticker,
           icon: _busy
               ? const SizedBox(
                   width: 18,
@@ -253,7 +277,7 @@ class _SocialConnectAttachmentControlsState
           visualDensity: VisualDensity.compact,
           constraints: const BoxConstraints(minWidth: 38, minHeight: 42),
           padding: EdgeInsets.zero,
-          onPressed: _busy || _recording ? null : _pickFile,
+          onPressed: controlsLocked ? null : _pickFile,
           icon: const Icon(
             Icons.attach_file_rounded,
             color: Color(0xFF7FB4FF),
@@ -264,7 +288,7 @@ class _SocialConnectAttachmentControlsState
           visualDensity: VisualDensity.compact,
           constraints: const BoxConstraints(minWidth: 38, minHeight: 42),
           padding: EdgeInsets.zero,
-          onPressed: _busy ? null : _toggleRecording,
+          onPressed: _busy || _startPending ? null : _toggleRecording,
           icon: Icon(
             _recording ? Icons.stop_circle_rounded : Icons.mic_rounded,
             color: _recording
