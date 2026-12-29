@@ -1,26 +1,8 @@
 // backend/src/ai/gemini.js
 // Sa7bi AI - Gemini Provider
-//
-// Gemini is the primary AI provider.
-//
-// Supported:
-// - Text generation
-// - Conversation history
-// - Image analysis
-// - Multiple image inputs
-// - Image generation
-// - Image editing using reference images
-//
-// Security:
-// - GEMINI_API_KEY is read only from Cloudflare Worker secrets.
-// - The API key is never returned to the Flutter application.
-// - No API key is stored in source code.
 
-const DEFAULT_GEMINI_TEXT_MODEL =
-  "gemini-3.8-flash";
-
-const DEFAULT_GEMINI_IMAGE_MODEL =
-  "gemini-3.1-flash-image";
+const DEFAULT_GEMINI_TEXT_MODEL = "gemini-3.8-flash";
+const DEFAULT_GEMINI_IMAGE_MODEL = "gemini-3.1-flash-image";
 
 const GEMINI_API_BASE =
   "https://generativelanguage.googleapis.com/v1beta/models";
@@ -29,38 +11,22 @@ const DEFAULT_IMAGE_PROMPT =
   "حلل الصور المرفقة بدقة، واقرأ النصوص الواضحة فيها، واشرح الأشياء المهمة الظاهرة فقط دون تخمين.";
 
 const MAX_INPUT_IMAGES = 14;
+const MAX_IMAGE_DATA_URL_LENGTH = 8 * 1024 * 1024;
+const MAX_OUTPUT_TOKENS = 4096;
 
-const MAX_IMAGE_DATA_URL_LENGTH =
-  8 * 1024 * 1024;
+// محاولة أساسية + محاولة إضافية واحدة فقط.
+const GEMINI_MAX_ATTEMPTS = 2;
+const GEMINI_RETRY_DELAY_MS = 700;
 
-const MAX_OUTPUT_TOKENS =
-  4096;
+const ALLOWED_ASPECT_RATIOS = new Set([
+  "1:1", "1:4", "4:1", "1:8", "8:1",
+  "2:3", "3:2", "3:4", "4:3",
+  "4:5", "5:4", "9:16", "16:9", "21:9",
+]);
 
-const ALLOWED_ASPECT_RATIOS =
-  new Set([
-    "1:1",
-    "1:4",
-    "4:1",
-    "1:8",
-    "8:1",
-    "2:3",
-    "3:2",
-    "3:4",
-    "4:3",
-    "4:5",
-    "5:4",
-    "9:16",
-    "16:9",
-    "21:9",
-  ]);
-
-const ALLOWED_IMAGE_SIZES =
-  new Set([
-    "512",
-    "1K",
-    "2K",
-    "4K",
-  ]);
+const ALLOWED_IMAGE_SIZES = new Set([
+  "512", "1K", "2K", "4K",
+]);
 
 /* -------------------------------------------------------------------------- */
 /* Configuration                                                              */
@@ -68,20 +34,13 @@ const ALLOWED_IMAGE_SIZES =
 
 function getGeminiApiKey(env) {
   const key =
-    typeof env?.GEMINI_API_KEY ===
-      "string"
+    typeof env?.GEMINI_API_KEY === "string"
       ? env.GEMINI_API_KEY.trim()
       : "";
 
   if (!key) {
-    const error =
-      new Error(
-        "GEMINI_API_KEY_MISSING"
-      );
-
-    error.code =
-      "GEMINI_API_KEY_MISSING";
-
+    const error = new Error("GEMINI_API_KEY_MISSING");
+    error.code = "GEMINI_API_KEY_MISSING";
     throw error;
   }
 
@@ -90,38 +49,27 @@ function getGeminiApiKey(env) {
 
 function getTextModel(env) {
   const model =
-    typeof env?.GEMINI_TEXT_MODEL ===
-      "string"
+    typeof env?.GEMINI_TEXT_MODEL === "string"
       ? env.GEMINI_TEXT_MODEL.trim()
       : "";
 
-  return (
-    model ||
-    DEFAULT_GEMINI_TEXT_MODEL
-  );
+  return model || DEFAULT_GEMINI_TEXT_MODEL;
 }
 
 function getImageModel(env) {
   const model =
-    typeof env?.GEMINI_IMAGE_MODEL ===
-      "string"
+    typeof env?.GEMINI_IMAGE_MODEL === "string"
       ? env.GEMINI_IMAGE_MODEL.trim()
       : "";
 
-  return (
-    model ||
-    DEFAULT_GEMINI_IMAGE_MODEL
-  );
+  return model || DEFAULT_GEMINI_IMAGE_MODEL;
 }
 
 /* -------------------------------------------------------------------------- */
-/* Request errors                                                             */
+/* Errors                                                                     */
 /* -------------------------------------------------------------------------- */
 
-function getErrorMessage(
-  data,
-  status
-) {
+function getErrorMessage(data, status) {
   return (
     data?.error?.message ||
     data?.message ||
@@ -133,87 +81,63 @@ function getErrorMessage(
 /* Gemini HTTP request                                                        */
 /* -------------------------------------------------------------------------- */
 
-async function geminiRequest(
-  env,
-  model,
-  body
-) {
-  const apiKey =
-    getGeminiApiKey(env);
+async function geminiRequest(env, model, body) {
+  const apiKey = getGeminiApiKey(env);
 
   const url =
-    `${GEMINI_API_BASE}/${encodeURIComponent(
-      model
-    )}:generateContent`;
+    `${GEMINI_API_BASE}/${encodeURIComponent(model)}:generateContent`;
 
   let response;
 
   try {
-    response =
-      await fetch(url, {
-        method: "POST",
-
-        headers: {
-          "Content-Type":
-            "application/json",
-
-          "x-goog-api-key":
-            apiKey,
-        },
-
-        body:
-          JSON.stringify(body),
-      });
+    response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body: JSON.stringify(body),
+    });
   } catch (cause) {
-    const error =
-      new Error(
-        "GEMINI_NETWORK_ERROR"
-      );
-
-    error.code =
-      "GEMINI_NETWORK_ERROR";
-
+    const error = new Error("GEMINI_NETWORK_ERROR");
+    error.code = "GEMINI_NETWORK_ERROR";
     error.cause =
       cause?.message ||
       cause?.name ||
       "network_error";
-
     throw error;
   }
 
-  const raw =
-    await response.text();
+  let raw;
+
+  try {
+    raw = await response.text();
+  } catch (cause) {
+    const error = new Error("GEMINI_NETWORK_ERROR");
+    error.code = "GEMINI_NETWORK_ERROR";
+    error.cause =
+      cause?.message ||
+      cause?.name ||
+      "response_read_error";
+    throw error;
+  }
 
   let data;
 
   try {
-    data =
-      raw.trim()
-        ? JSON.parse(raw)
-        : {};
+    data = raw.trim() ? JSON.parse(raw) : {};
   } catch {
-    data = {
-      raw,
-    };
+    data = { raw };
   }
 
   if (!response.ok) {
-    const error =
-      new Error(
-        getErrorMessage(
-          data,
-          response.status
-        )
-      );
+    const error = new Error(
+      getErrorMessage(data, response.status)
+    );
 
-    error.code =
-      "GEMINI_HTTP_ERROR";
-
-    error.status =
-      response.status;
-
-    error.data =
-      data;
+    error.code = "GEMINI_HTTP_ERROR";
+    error.status = response.status;
+    error.data = data;
 
     throw error;
   }
@@ -225,99 +149,66 @@ async function geminiRequest(
 /* Response extraction                                                        */
 /* -------------------------------------------------------------------------- */
 
-function extractGeminiParts(
-  data
-) {
+function extractGeminiParts(data) {
   const parts = [];
 
   const candidates =
-    Array.isArray(
-      data?.candidates
-    )
+    Array.isArray(data?.candidates)
       ? data.candidates
       : [];
 
-  for (
-    const candidate of
-      candidates
-  ) {
+  for (const candidate of candidates) {
     const candidateParts =
-      Array.isArray(
-        candidate?.content?.parts
-      )
+      Array.isArray(candidate?.content?.parts)
         ? candidate.content.parts
         : [];
 
-    for (
-      const part of
-        candidateParts
-    ) {
-      if (part) {
-        parts.push(part);
-      }
+    for (const part of candidateParts) {
+      if (part) parts.push(part);
     }
   }
 
   return parts;
 }
 
-function extractGeminiText(
-  data
-) {
-  const parts =
-    extractGeminiParts(data);
-
+function extractGeminiText(data) {
+  const parts = extractGeminiParts(data);
   const texts = [];
 
-  for (
-    const part of parts
-  ) {
+  for (const part of parts) {
     if (
-      typeof part?.text ===
-        "string" &&
+      typeof part?.text === "string" &&
       part.text.trim()
     ) {
-      texts.push(
-        part.text.trim()
-      );
+      texts.push(part.text.trim());
     }
   }
 
-  return texts
-    .join("\n")
-    .trim();
+  return texts.join("\n").trim();
 }
 
-function extractGeminiImage(
-  data
-) {
-  const parts =
-    extractGeminiParts(data);
+function extractGeminiImage(data) {
+  const parts = extractGeminiParts(data);
 
-  for (
-    const part of parts
-  ) {
+  for (const part of parts) {
     const inline =
       part?.inlineData ||
       part?.inline_data;
 
     if (
       inline &&
-      typeof inline.data ===
-        "string" &&
+      typeof inline.data === "string" &&
       inline.data.trim()
     ) {
       const mimeType =
-        typeof inline.mimeType ===
-          "string" &&
+        typeof inline.mimeType === "string" &&
         inline.mimeType.trim()
           ? inline.mimeType.trim()
           : "image/png";
 
       return {
         mimeType,
-        base64:
-          inline.data.trim(),
+        base64: inline.data.trim(),
       };
     }
   }
@@ -329,124 +220,68 @@ function extractGeminiImage(
 /* Image input helpers                                                        */
 /* -------------------------------------------------------------------------- */
 
-function dataUrlParts(
-  dataUrl
-) {
+function dataUrlParts(dataUrl) {
   if (
-    typeof dataUrl !==
-      "string" ||
+    typeof dataUrl !== "string" ||
     !dataUrl.trim()
   ) {
     return null;
   }
 
-  const image =
-    dataUrl.trim();
+  const image = dataUrl.trim();
 
-  if (
-    image.length >
-    MAX_IMAGE_DATA_URL_LENGTH
-  ) {
-    const error =
-      new Error(
-        "GEMINI_IMAGE_TOO_LARGE"
-      );
-
-    error.code =
-      "GEMINI_IMAGE_TOO_LARGE";
-
+  if (image.length > MAX_IMAGE_DATA_URL_LENGTH) {
+    const error = new Error("GEMINI_IMAGE_TOO_LARGE");
+    error.code = "GEMINI_IMAGE_TOO_LARGE";
     throw error;
   }
 
-  const match =
-    image.match(
-      /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i
-    );
+  const match = image.match(
+    /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i
+  );
 
-  if (!match) {
-    return null;
-  }
+  if (!match) return null;
 
   return {
-    mimeType:
-      match[1].trim(),
-
-    data:
-      match[2].trim(),
+    mimeType: match[1].trim(),
+    data: match[2].trim(),
   };
 }
 
-function normalizeImageDataUrls(
-  imageDataUrls
-) {
-  if (
-    !Array.isArray(
-      imageDataUrls
-    )
-  ) {
-    return [];
-  }
+function normalizeImageDataUrls(imageDataUrls) {
+  if (!Array.isArray(imageDataUrls)) return [];
 
   const images = [];
 
-  for (
-    const imageDataUrl of
-      imageDataUrls
-  ) {
-    if (
-      images.length >=
-      MAX_INPUT_IMAGES
-    ) {
-      break;
-    }
+  for (const imageDataUrl of imageDataUrls) {
+    if (images.length >= MAX_INPUT_IMAGES) break;
 
-    const parsed =
-      dataUrlParts(
-        imageDataUrl
-      );
+    const parsed = dataUrlParts(imageDataUrl);
 
-    if (parsed) {
-      images.push(
-        parsed
-      );
-    }
+    if (parsed) images.push(parsed);
   }
 
   return images;
 }
 
-function buildGeminiParts(
-  text,
-  imageDataUrls = []
-) {
+function buildGeminiParts(text, imageDataUrls = []) {
   const parts = [];
 
   if (
-    typeof text ===
-      "string" &&
+    typeof text === "string" &&
     text.trim()
   ) {
-    parts.push({
-      text:
-        text.trim(),
-    });
+    parts.push({ text: text.trim() });
   }
 
   const images =
-    normalizeImageDataUrls(
-      imageDataUrls
-    );
+    normalizeImageDataUrls(imageDataUrls);
 
-  for (
-    const image of images
-  ) {
+  for (const image of images) {
     parts.push({
       inlineData: {
-        mimeType:
-          image.mimeType,
-
-        data:
-          image.data,
+        mimeType: image.mimeType,
+        data: image.data,
       },
     });
   }
@@ -455,7 +290,7 @@ function buildGeminiParts(
 }
 
 /* -------------------------------------------------------------------------- */
-/* Conversation construction                                                 */
+/* Conversation construction                                                  */
 /* -------------------------------------------------------------------------- */
 
 function buildContents(
@@ -466,61 +301,42 @@ function buildContents(
   const contents = [];
 
   const normalizedMessages =
-    Array.isArray(messages)
-      ? messages
-      : [];
+    Array.isArray(messages) ? messages : [];
 
-  for (
-    const message of
-      normalizedMessages
-  ) {
+  for (const message of normalizedMessages) {
     if (
       !message ||
-      typeof message !==
-        "object"
+      typeof message !== "object"
     ) {
       continue;
     }
 
     const text =
-      typeof message.content ===
-        "string"
+      typeof message.content === "string"
         ? message.content.trim()
         : "";
 
-    if (!text) {
-      continue;
-    }
+    if (!text) continue;
 
     const role =
-      message.role ===
-      "assistant"
+      message.role === "assistant"
         ? "model"
         : "user";
 
     contents.push({
       role,
-
-      parts: [
-        {
-          text,
-        },
-      ],
+      parts: [{ text }],
     });
   }
 
   const images =
-    normalizeImageDataUrls(
-      imageDataUrls
-    );
+    normalizeImageDataUrls(imageDataUrls);
 
   if (images.length) {
-    const parts =
-      buildGeminiParts(
-        imagePrompt ||
-          DEFAULT_IMAGE_PROMPT,
-        imageDataUrls
-      );
+    const parts = buildGeminiParts(
+      imagePrompt || DEFAULT_IMAGE_PROMPT,
+      imageDataUrls
+    );
 
     if (parts.length) {
       contents.push({
@@ -533,24 +349,16 @@ function buildContents(
   return contents;
 }
 
-function normalizeSystemInstruction(
-  instructions
-) {
+function normalizeSystemInstruction(instructions) {
   if (
-    typeof instructions !==
-      "string" ||
+    typeof instructions !== "string" ||
     !instructions.trim()
   ) {
     return undefined;
   }
 
   return {
-    parts: [
-      {
-        text:
-          instructions.trim(),
-      },
-    ],
+    parts: [{ text: instructions.trim() }],
   };
 }
 
@@ -558,19 +366,10 @@ function normalizeSystemInstruction(
 /* Generation configuration                                                  */
 /* -------------------------------------------------------------------------- */
 
-function normalizeMaxOutputTokens(
-  value
-) {
-  const parsed =
-    Number(value);
+function normalizeMaxOutputTokens(value) {
+  const parsed = Number(value);
 
-  if (
-    !Number.isFinite(
-      parsed
-    )
-  ) {
-    return 1200;
-  }
+  if (!Number.isFinite(parsed)) return 1200;
 
   return Math.max(
     64,
@@ -581,51 +380,108 @@ function normalizeMaxOutputTokens(
   );
 }
 
-function normalizeAspectRatio(
-  value
-) {
+function normalizeAspectRatio(value) {
   const ratio =
-    typeof value ===
-      "string"
+    typeof value === "string"
       ? value.trim()
       : "";
 
-  if (
-    ALLOWED_ASPECT_RATIOS.has(
-      ratio
-    )
-  ) {
-    return ratio;
-  }
-
-  return "1:1";
+  return ALLOWED_ASPECT_RATIOS.has(ratio)
+    ? ratio
+    : "1:1";
 }
 
-function normalizeImageSize(
-  value
-) {
+function normalizeImageSize(value) {
   const size =
-    typeof value ===
-      "string"
+    typeof value === "string"
       ? value.trim()
       : "";
 
+  return ALLOWED_IMAGE_SIZES.has(size)
+    ? size
+    : "1K";
+}
+
+/* -------------------------------------------------------------------------- */
+/* Bounded retry helpers                                                      */
+/* -------------------------------------------------------------------------- */
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isRetryableGeminiError(error) {
+  const code =
+    String(error?.code || "").toUpperCase();
+
+  const status =
+    Number(error?.status || 0);
+
+  const message =
+    String(error?.message || "").toLowerCase();
+
+  // أخطاء الإعدادات والمدخلات لا يعاد تنفيذها.
   if (
-    ALLOWED_IMAGE_SIZES.has(
-      size
-    )
+    code.includes("MISSING") ||
+    code.includes("EMPTY_CONTENT") ||
+    code.includes("EMPTY_IMAGE_PROMPT") ||
+    code.includes("TOO_LARGE")
   ) {
-    return size;
+    return false;
   }
 
-  return "1K";
+  return (
+    code === "GEMINI_NETWORK_ERROR" ||
+    status === 408 ||
+    status === 409 ||
+    status === 425 ||
+    status === 429 ||
+    status >= 500 ||
+    code === "GEMINI_EMPTY_RESPONSE" ||
+    code === "GEMINI_NO_IMAGE_RESULT" ||
+    message.includes("timeout") ||
+    message.includes("temporarily") ||
+    message.includes("connection reset")
+  );
+}
+
+async function withGeminiRetry(operation) {
+  let lastError;
+
+  for (
+    let attempt = 1;
+    attempt <= GEMINI_MAX_ATTEMPTS;
+    attempt += 1
+  ) {
+    try {
+      const result = await operation();
+
+      return {
+        ...result,
+        attempts: attempt,
+      };
+    } catch (error) {
+      lastError = error;
+
+      if (
+        attempt >= GEMINI_MAX_ATTEMPTS ||
+        !isRetryableGeminiError(error)
+      ) {
+        throw error;
+      }
+
+      await sleep(GEMINI_RETRY_DELAY_MS);
+    }
+  }
+
+  throw lastError;
 }
 
 /* -------------------------------------------------------------------------- */
 /* Text + vision generation                                                   */
 /* -------------------------------------------------------------------------- */
 
-export async function generateGeminiText({
+async function generateGeminiTextOnce({
   env,
   messages,
   instructions,
@@ -633,167 +489,109 @@ export async function generateGeminiText({
   imagePrompt = "",
   maxOutputTokens = 1200,
 } = {}) {
-  const model =
-    getTextModel(env);
+  const model = getTextModel(env);
 
-  const contents =
-    buildContents(
-      messages,
-      imageDataUrls,
-      imagePrompt
-    );
+  const contents = buildContents(
+    messages,
+    imageDataUrls,
+    imagePrompt
+  );
 
   if (!contents.length) {
-    const error =
-      new Error(
-        "GEMINI_EMPTY_CONTENT"
-      );
-
-    error.code =
-      "GEMINI_EMPTY_CONTENT";
-
+    const error = new Error("GEMINI_EMPTY_CONTENT");
+    error.code = "GEMINI_EMPTY_CONTENT";
     throw error;
   }
 
   const body = {
     contents,
-
     generationConfig: {
       maxOutputTokens:
-        normalizeMaxOutputTokens(
-          maxOutputTokens
-        ),
+        normalizeMaxOutputTokens(maxOutputTokens),
     },
   };
 
   const systemInstruction =
-    normalizeSystemInstruction(
-      instructions
-    );
+    normalizeSystemInstruction(instructions);
 
   if (systemInstruction) {
-    body.systemInstruction =
-      systemInstruction;
+    body.systemInstruction = systemInstruction;
   }
 
-  const data =
-    await geminiRequest(
-      env,
-      model,
-      body
-    );
+  const data = await geminiRequest(
+    env,
+    model,
+    body
+  );
 
-  const answer =
-    extractGeminiText(
-      data
-    );
+  const answer = extractGeminiText(data);
 
   if (!answer) {
-    const error =
-      new Error(
-        "GEMINI_EMPTY_RESPONSE"
-      );
-
-    error.code =
-      "GEMINI_EMPTY_RESPONSE";
-
-    error.data =
-      data;
-
+    const error = new Error("GEMINI_EMPTY_RESPONSE");
+    error.code = "GEMINI_EMPTY_RESPONSE";
+    error.data = data;
     throw error;
   }
 
   return {
     answer,
-
     model,
-
-    raw:
-      data,
+    raw: data,
   };
 }
 
 /* -------------------------------------------------------------------------- */
-/* Image generation / editing                                                */
+/* Image generation / editing                                                 */
 /* -------------------------------------------------------------------------- */
 
-export async function generateGeminiImage({
+async function generateGeminiImageOnce({
   env,
   prompt,
   imageDataUrls = [],
   aspectRatio = "1:1",
   imageSize = "1K",
 } = {}) {
-  const model =
-    getImageModel(env);
+  const model = getImageModel(env);
 
   const normalizedPrompt =
-    typeof prompt ===
-      "string"
+    typeof prompt === "string"
       ? prompt.trim()
       : "";
 
   if (!normalizedPrompt) {
     const error =
-      new Error(
-        "GEMINI_EMPTY_IMAGE_PROMPT"
-      );
+      new Error("GEMINI_EMPTY_IMAGE_PROMPT");
 
-    error.code =
-      "GEMINI_EMPTY_IMAGE_PROMPT";
-
+    error.code = "GEMINI_EMPTY_IMAGE_PROMPT";
     throw error;
   }
 
   const images =
-    normalizeImageDataUrls(
-      imageDataUrls
-    );
+    normalizeImageDataUrls(imageDataUrls);
 
-  const parts =
-    buildGeminiParts(
-      normalizedPrompt,
-      imageDataUrls
-    );
+  const parts = buildGeminiParts(
+    normalizedPrompt,
+    imageDataUrls
+  );
 
   if (!parts.length) {
     const error =
-      new Error(
-        "GEMINI_EMPTY_IMAGE_PROMPT"
-      );
+      new Error("GEMINI_EMPTY_IMAGE_PROMPT");
 
-    error.code =
-      "GEMINI_EMPTY_IMAGE_PROMPT";
-
+    error.code = "GEMINI_EMPTY_IMAGE_PROMPT";
     throw error;
   }
 
   const normalizedRatio =
-    normalizeAspectRatio(
-      aspectRatio
-    );
+    normalizeAspectRatio(aspectRatio);
 
   const normalizedSize =
-    normalizeImageSize(
-      imageSize
-    );
+    normalizeImageSize(imageSize);
 
-  /*
-   * Gemini's image generation API supports:
-   * - text prompt
-   * - reference images
-   * - TEXT + IMAGE response
-   * - aspect ratio
-   * - output image size
-   *
-   * Reference images are therefore passed directly
-   * as inlineData parts.
-   */
   const body = {
     contents: [
       {
         role: "user",
-
         parts,
       },
     ],
@@ -805,45 +603,27 @@ export async function generateGeminiImage({
       ],
 
       imageConfig: {
-        aspectRatio:
-          normalizedRatio,
-
-        imageSize:
-          normalizedSize,
+        aspectRatio: normalizedRatio,
+        imageSize: normalizedSize,
       },
     },
   };
 
-  /*
-   * Keep the number of images visible in diagnostics,
-   * without ever returning their raw data in a status field.
-   */
-  const data =
-    await geminiRequest(
-      env,
-      model,
-      body
-    );
+  const data = await geminiRequest(
+    env,
+    model,
+    body
+  );
 
-  const image =
-    extractGeminiImage(
-      data
-    );
+  const image = extractGeminiImage(data);
 
   if (!image) {
     const error =
-      new Error(
-        "GEMINI_NO_IMAGE_RESULT"
-      );
+      new Error("GEMINI_NO_IMAGE_RESULT");
 
-    error.code =
-      "GEMINI_NO_IMAGE_RESULT";
-
-    error.data =
-      data;
-
-    error.imageCount =
-      images.length;
+    error.code = "GEMINI_NO_IMAGE_RESULT";
+    error.data = data;
+    error.imageCount = images.length;
 
     throw error;
   }
@@ -852,27 +632,13 @@ export async function generateGeminiImage({
     imageDataUrl:
       `data:${image.mimeType};base64,${image.base64}`,
 
-    mimeType:
-      image.mimeType,
-
+    mimeType: image.mimeType,
     model,
-
-    text:
-      extractGeminiText(
-        data
-      ),
-
-    imageCount:
-      images.length,
-
-    aspectRatio:
-      normalizedRatio,
-
-    imageSize:
-      normalizedSize,
-
-    raw:
-      data,
+    text: extractGeminiText(data),
+    imageCount: images.length,
+    aspectRatio: normalizedRatio,
+    imageSize: normalizedSize,
+    raw: data,
   };
 }
 
@@ -880,24 +646,32 @@ export async function generateGeminiImage({
 /* Provider status                                                            */
 /* -------------------------------------------------------------------------- */
 
-export function isGeminiConfigured(
-  env
-) {
+export function isGeminiConfigured(env) {
   return Boolean(
-    typeof env?.GEMINI_API_KEY ===
-      "string" &&
-      env.GEMINI_API_KEY.trim()
+    typeof env?.GEMINI_API_KEY === "string" &&
+    env.GEMINI_API_KEY.trim()
   );
 }
 
-export function getGeminiModels(
-  env
-) {
+export function getGeminiModels(env) {
   return {
-    text:
-      getTextModel(env),
-
-    image:
-      getImageModel(env),
+    text: getTextModel(env),
+    image: getImageModel(env),
   };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Public bounded-retry entry points                                          */
+/* -------------------------------------------------------------------------- */
+
+export async function generateGeminiText(options = {}) {
+  return withGeminiRetry(
+    () => generateGeminiTextOnce(options)
+  );
+}
+
+export async function generateGeminiImage(options = {}) {
+  return withGeminiRetry(
+    () => generateGeminiImageOnce(options)
+  );
 }
