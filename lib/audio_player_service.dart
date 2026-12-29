@@ -36,6 +36,7 @@ class Sa7biAudioHandler extends BaseAudioHandler
   bool _disposing = false;
 
   Future<void> _operationTail = Future<void>.value();
+  Future<void>? _disposeFuture;
 
   bool _interruptionActive = false;
   bool _resumeAfterInterruption = false;
@@ -72,6 +73,12 @@ class Sa7biAudioHandler extends BaseAudioHandler
   Future<T> _runExclusive<T>(
     Future<T> Function() operation,
   ) {
+    if (_disposed || _disposing) {
+      return Future<T>.error(
+        StateError('Audio handler is disposing or disposed'),
+      );
+    }
+
     final previous = _operationTail;
 
     final next = previous
@@ -366,8 +373,7 @@ class Sa7biAudioHandler extends BaseAudioHandler
   // ============================================================
   // PLAYBACK PERSISTENCE
   // ============================================================
-
-  void _schedulePlaybackSnapshotSave({
+      void _schedulePlaybackSnapshotSave({
     bool immediate = false,
   }) {
     if (_disposed || _disposing || _restoringSnapshot) return;
@@ -741,7 +747,7 @@ class Sa7biAudioHandler extends BaseAudioHandler
 
   // ============================================================
   // MICROPHONE / VOICE INPUT
-  // ============================================================
+      // ============================================================
 
   Future<void> beginMicrophoneCapture() async {
     await _ensureInitialized();
@@ -1116,8 +1122,7 @@ class Sa7biAudioHandler extends BaseAudioHandler
   @override
   Future<void> skipToQueueItem(int index) async {
     await _ensureInitialized();
-
-    return _runExclusive<void>(() async {
+          return _runExclusive<void>(() async {
       if (_disposed || _disposing) return;
 
       try {
@@ -1506,23 +1511,32 @@ class Sa7biAudioHandler extends BaseAudioHandler
   Future<void> onTaskRemoved() async {
     // لا نوقف الصوت عند إزالة التطبيق من شاشة التطبيقات الأخيرة.
   }
+      Future<void> disposeHandler() {
+    final pendingDispose = _disposeFuture;
 
-  Future<void> disposeHandler() async {
-    if (_disposed || _disposing) {
-      return;
+    if (pendingDispose != null) {
+      return pendingDispose;
+    }
+
+    if (_disposed) {
+      return Future<void>.value();
     }
 
     // يمنع استقبال عمليات جديدة أثناء الإغلاق.
+    // جميع الاستدعاءات المتزامنة تنتظر نفس Future للتنظيف.
     _disposing = true;
 
+    final future = _disposeInternal();
+    _disposeFuture = future;
+    return future;
+  }
+
+  Future<void> _disposeInternal() async {
     _snapshotTimer?.cancel();
     _snapshotTimer = null;
 
-    // نحفظ آخر حالة قبل التخلص من المشغّل.
-    await _persistPlaybackSnapshot();
-
-    // ننتظر التهيئة الحالية حتى لا تنشئ اشتراكات
-    // جديدة بعد بدء عملية التنظيف.
+    // ننتظر التهيئة الحالية أولًا؛ فقد تكون تستعيد قائمة التشغيل
+    // وتتعامل مع AudioPlayer خارج طابور العمليات المعتاد.
     final pendingInitialization = _initializationFuture;
 
     if (pendingInitialization != null) {
@@ -1535,6 +1549,22 @@ class Sa7biAudioHandler extends BaseAudioHandler
         debugPrintStack(stackTrace: stackTrace);
       }
     }
+
+    // لا نتخلص من AudioPlayer بينما توجد عملية تشغيل أو إيقاف
+    // أو تغيير قائمة ما زالت تعمل داخل الطابور المتسلسل.
+    final pendingOperations = _operationTail;
+
+    try {
+      await pendingOperations;
+    } catch (error, stackTrace) {
+      debugPrint(
+        'Audio operations while disposing failed: $error',
+      );
+      debugPrintStack(stackTrace: stackTrace);
+    }
+
+    // نحفظ أحدث حالة بعد اكتمال العمليات السابقة.
+    await _persistPlaybackSnapshot();
 
     _disposed = true;
     _initialized = false;
