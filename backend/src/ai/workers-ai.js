@@ -2,22 +2,8 @@
  * Sa7bi AI
  * Cloudflare Workers AI provider
  *
- * Responsibilities:
- * - Text generation fallback
- * - Vision/image understanding fallback
- * - Image generation fallback
- *
- * Architecture:
- * - Gemini is the primary AI provider.
- * - Workers AI is the automatic fallback provider.
- * - No private API key is stored here.
- * - Workers AI is accessed only through env.AI.
- *
- * Compatible with:
- * - ai-router.js
- * - gemini.js
- * - index.js
- * - backend/wrangler.toml
+ * Text, vision and image-generation fallback.
+ * Gemini remains the primary provider.
  */
 
 const DEFAULT_WORKERS_TEXT_MODEL =
@@ -31,10 +17,8 @@ const DEFAULT_WORKERS_IMAGE_MODEL =
 
 const MAX_OUTPUT_TOKENS = 4096;
 const DEFAULT_MAX_OUTPUT_TOKENS = 1024;
-
 const MAX_IMAGE_DATA_URL_LENGTH = 20 * 1024 * 1024;
 const MAX_IMAGE_PROMPT_LENGTH = 2048;
-
 const IMAGE_GENERATION_ATTEMPTS = 2;
 const IMAGE_RETRY_DELAY_MS = 1200;
 
@@ -42,11 +26,7 @@ const IMAGE_RETRY_DELAY_MS = 1200;
 /* Errors                                                                     */
 /* -------------------------------------------------------------------------- */
 
-function createError(
-  code,
-  message,
-  details = null
-) {
+function createError(code, message, details = null) {
   const error = new Error(message);
   error.code = code;
 
@@ -62,11 +42,7 @@ function createError(
 /* -------------------------------------------------------------------------- */
 
 function requireWorkersAI(env) {
-  if (
-    !env ||
-    !env.AI ||
-    typeof env.AI.run !== "function"
-  ) {
+  if (!env || !env.AI || typeof env.AI.run !== "function") {
     throw createError(
       "WORKERS_AI_BINDING_MISSING",
       "Cloudflare Workers AI binding env.AI is not available."
@@ -81,24 +57,15 @@ function requireWorkersAI(env) {
 /* -------------------------------------------------------------------------- */
 
 function getTextModel(env) {
-  return (
-    env?.WORKERS_TEXT_MODEL ||
-    DEFAULT_WORKERS_TEXT_MODEL
-  );
+  return env?.WORKERS_TEXT_MODEL || DEFAULT_WORKERS_TEXT_MODEL;
 }
 
 function getVisionModel(env) {
-  return (
-    env?.WORKERS_VISION_MODEL ||
-    DEFAULT_WORKERS_VISION_MODEL
-  );
+  return env?.WORKERS_VISION_MODEL || DEFAULT_WORKERS_VISION_MODEL;
 }
 
 function getImageModel(env) {
-  return (
-    env?.WORKERS_IMAGE_MODEL ||
-    DEFAULT_WORKERS_IMAGE_MODEL
-  );
+  return env?.WORKERS_IMAGE_MODEL || DEFAULT_WORKERS_IMAGE_MODEL;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -106,10 +73,7 @@ function getImageModel(env) {
 /* -------------------------------------------------------------------------- */
 
 function normalizeRole(role) {
-  if (
-    role === "assistant" ||
-    role === "model"
-  ) {
+  if (role === "assistant" || role === "model") {
     return "assistant";
   }
 
@@ -121,10 +85,7 @@ function normalizeRole(role) {
 }
 
 function normalizeContent(content) {
-  if (
-    content === null ||
-    content === undefined
-  ) {
+  if (content === null || content === undefined) {
     return "";
   }
 
@@ -135,25 +96,10 @@ function normalizeContent(content) {
   if (Array.isArray(content)) {
     return content
       .map((part) => {
-        if (!part) {
-          return "";
-        }
-
-        if (typeof part === "string") {
-          return part;
-        }
-
-        if (typeof part.text === "string") {
-          return part.text;
-        }
-
-        if (
-          typeof part.content ===
-          "string"
-        ) {
-          return part.content;
-        }
-
+        if (!part) return "";
+        if (typeof part === "string") return part;
+        if (typeof part.text === "string") return part.text;
+        if (typeof part.content === "string") return part.content;
         return "";
       })
       .filter(Boolean)
@@ -162,17 +108,11 @@ function normalizeContent(content) {
   }
 
   if (typeof content === "object") {
-    if (
-      typeof content.text ===
-      "string"
-    ) {
+    if (typeof content.text === "string") {
       return content.text.trim();
     }
 
-    if (
-      typeof content.content ===
-      "string"
-    ) {
+    if (typeof content.content === "string") {
       return content.content.trim();
     }
   }
@@ -187,45 +127,32 @@ function normalizeMessages(messages) {
 
   return messages
     .map((message) => {
-      if (
-        !message ||
-        typeof message !== "object"
-      ) {
+      if (!message || typeof message !== "object") {
         return null;
       }
 
-      const content =
-        normalizeContent(
-          message.content
-        );
+      const content = normalizeContent(message.content);
 
       if (!content) {
         return null;
       }
 
       return {
-        role: normalizeRole(
-          message.role
-        ),
+        role: normalizeRole(message.role),
         content,
       };
     })
     .filter(Boolean);
 }
 
-function normalizePrompt(
-  prompt,
-  messages = []
-) {
-  const directPrompt =
-    normalizeContent(prompt);
+function normalizePrompt(prompt, messages = []) {
+  const directPrompt = normalizeContent(prompt);
 
   if (directPrompt) {
     return directPrompt;
   }
 
-  const normalized =
-    normalizeMessages(messages);
+  const normalized = normalizeMessages(messages);
 
   if (!normalized.length) {
     return "";
@@ -233,15 +160,11 @@ function normalizePrompt(
 
   return normalized
     .map((message) => {
-      if (
-        message.role === "system"
-      ) {
+      if (message.role === "system") {
         return `System: ${message.content}`;
       }
 
-      if (
-        message.role === "assistant"
-      ) {
+      if (message.role === "assistant") {
         return `Assistant: ${message.content}`;
       }
 
@@ -266,10 +189,7 @@ function normalizeImageDataUrl(value) {
     return null;
   }
 
-  if (
-    image.length >
-    MAX_IMAGE_DATA_URL_LENGTH
-  ) {
+  if (image.length > MAX_IMAGE_DATA_URL_LENGTH) {
     throw createError(
       "WORKERS_IMAGE_TOO_LARGE",
       "The image data is too large for the Workers AI vision request."
@@ -290,22 +210,13 @@ function normalizeImageDataUrl(value) {
   return image;
 }
 
-function normalizeImageDataUrls(
-  imageDataUrls
-) {
+function normalizeImageDataUrls(imageDataUrls) {
   if (!imageDataUrls) {
     return [];
   }
 
-  if (
-    typeof imageDataUrls ===
-    "string"
-  ) {
-    return [
-      normalizeImageDataUrl(
-        imageDataUrls
-      ),
-    ].filter(Boolean);
+  if (typeof imageDataUrls === "string") {
+    return [normalizeImageDataUrl(imageDataUrls)].filter(Boolean);
   }
 
   if (!Array.isArray(imageDataUrls)) {
@@ -321,13 +232,8 @@ function normalizeImageDataUrls(
 /* Workers AI response normalization                                          */
 /* -------------------------------------------------------------------------- */
 
-function extractWorkersText(
-  response
-) {
-  if (
-    response === null ||
-    response === undefined
-  ) {
+function extractWorkersText(response) {
+  if (response === null || response === undefined) {
     return "";
   }
 
@@ -335,73 +241,41 @@ function extractWorkersText(
     return response.trim();
   }
 
-  if (
-    typeof response.response ===
-    "string"
-  ) {
+  if (typeof response.response === "string") {
     return response.response.trim();
   }
 
-  if (
-    typeof response.result ===
-    "string"
-  ) {
+  if (typeof response.result === "string") {
     return response.result.trim();
   }
 
-  if (
-    typeof response.text ===
-    "string"
-  ) {
+  if (typeof response.text === "string") {
     return response.text.trim();
   }
 
-  if (
-    typeof response.description ===
-    "string"
-  ) {
+  if (typeof response.description === "string") {
     return response.description.trim();
   }
 
-  if (
-    response.result &&
-    typeof response.result ===
-      "object"
-  ) {
-    if (
-      typeof response.result
-        .response === "string"
-    ) {
-      return response.result
-        .response.trim();
+  if (response.result && typeof response.result === "object") {
+    if (typeof response.result.response === "string") {
+      return response.result.response.trim();
     }
 
-    if (
-      typeof response.result.text ===
-      "string"
-    ) {
+    if (typeof response.result.text === "string") {
       return response.result.text.trim();
     }
 
-    if (
-      typeof response.result
-        .description === "string"
-    ) {
-      return response.result
-        .description.trim();
+    if (typeof response.result.description === "string") {
+      return response.result.description.trim();
     }
   }
 
   return "";
 }
 
-function extractWorkersImage(
-  response
-) {
-  if (
-    response === null ||
-    response === undefined
-  ) {
+function extractWorkersImage(response) {
+  if (response === null || response === undefined) {
     return null;
   }
 
@@ -409,40 +283,355 @@ function extractWorkersImage(
     return response.trim() || null;
   }
 
-  if (
-    typeof response.image ===
-    "string" &&
-    response.image.trim()
-  ) {
+  if (typeof response.image === "string" && response.image.trim()) {
     return response.image.trim();
   }
 
   if (
     response.result &&
-    typeof response.result ===
-      "object"
+    typeof response.result === "object" &&
+    typeof response.result.image === "string" &&
+    response.result.image.trim()
   ) {
-    if (
-      typeof response.result
-        .image === "string" &&
-      response.result.image.trim()
-    ) {
-      return response.result.image.trim();
-    }
+    return response.result.image.trim();
   }
 
   return null;
 }
 
 /* -------------------------------------------------------------------------- */
-/* Generated image validation                                                 */
+/* Generated image structural validation                                      */
 /* -------------------------------------------------------------------------- */
 
+/*
+ * These checks validate the basic container structure and boundaries.
+ * They do not decode pixels or verify PNG/JPEG checksums.
+ */
+
+function readUint32BE(bytes, offset) {
+  if (offset < 0 || offset + 4 > bytes.length) {
+    return null;
+  }
+
+  return (
+    bytes.charCodeAt(offset) * 0x1000000 +
+    bytes.charCodeAt(offset + 1) * 0x10000 +
+    bytes.charCodeAt(offset + 2) * 0x100 +
+    bytes.charCodeAt(offset + 3)
+  );
+}
+
+function readUint32LE(bytes, offset) {
+  if (offset < 0 || offset + 4 > bytes.length) {
+    return null;
+  }
+
+  return (
+    bytes.charCodeAt(offset) +
+    bytes.charCodeAt(offset + 1) * 0x100 +
+    bytes.charCodeAt(offset + 2) * 0x10000 +
+    bytes.charCodeAt(offset + 3) * 0x1000000
+  );
+}
+
+function hasValidPngStructure(bytes) {
+  if (
+    bytes.length < 45 ||
+    bytes.slice(0, 8) !==
+      "\x89PNG\r\n\x1a\n"
+  ) {
+    return false;
+  }
+
+  let offset = 8;
+  let hasIHDR = false;
+  let hasIDAT = false;
+  let hasIEND = false;
+
+  while (offset + 12 <= bytes.length) {
+    const chunkLength = readUint32BE(bytes, offset);
+
+    if (chunkLength === null) {
+      return false;
+    }
+
+    const chunkType = bytes.slice(offset + 4, offset + 8);
+    const chunkEnd = offset + 12 + chunkLength;
+
+    if (
+      chunkEnd > bytes.length ||
+      chunkEnd < offset
+    ) {
+      return false;
+    }
+
+    if (!hasIHDR) {
+      if (chunkType !== "IHDR" || chunkLength !== 13) {
+        return false;
+      }
+
+      const width = readUint32BE(bytes, offset + 8);
+      const height = readUint32BE(bytes, offset + 12);
+
+      if (!width || !height) {
+        return false;
+      }
+
+      hasIHDR = true;
+    } else if (chunkType === "IHDR") {
+      return false;
+    }
+
+    if (chunkType === "IDAT") {
+      hasIDAT = true;
+    }
+
+    if (chunkType === "IEND") {
+      if (chunkLength !== 0) {
+        return false;
+      }
+
+      hasIEND = true;
+      offset = chunkEnd;
+      break;
+    }
+
+    offset = chunkEnd;
+  }
+
+  return (
+    hasIHDR &&
+    hasIDAT &&
+    hasIEND &&
+    offset === bytes.length
+  );
+}
+
+function hasValidJpegStructure(bytes) {
+  if (
+    bytes.length < 12 ||
+    bytes.charCodeAt(0) !== 0xff ||
+    bytes.charCodeAt(1) !== 0xd8
+  ) {
+    return false;
+  }
+
+  let offset = 2;
+  let hasFrame = false;
+  let hasScan = false;
+
+  while (offset < bytes.length) {
+    if (bytes.charCodeAt(offset) !== 0xff) {
+      return false;
+    }
+
+    while (
+      offset < bytes.length &&
+      bytes.charCodeAt(offset) === 0xff
+    ) {
+      offset += 1;
+    }
+
+    if (offset >= bytes.length) {
+      return false;
+    }
+
+    const marker = bytes.charCodeAt(offset);
+    offset += 1;
+
+    if (marker === 0xd9) {
+      return (
+        hasFrame &&
+        hasScan &&
+        offset === bytes.length
+      );
+    }
+
+    if (
+      marker === 0xd8 ||
+      marker === 0x01 ||
+      (marker >= 0xd0 && marker <= 0xd7)
+    ) {
+      continue;
+    }
+
+    if (offset + 2 > bytes.length) {
+      return false;
+    }
+
+    const segmentLength =
+      bytes.charCodeAt(offset) * 256 +
+      bytes.charCodeAt(offset + 1);
+
+    if (
+      segmentLength < 2 ||
+      offset + segmentLength > bytes.length
+    ) {
+      return false;
+    }
+
+    if (
+      (marker >= 0xc0 && marker <= 0xc3) ||
+      (marker >= 0xc5 && marker <= 0xc7) ||
+      (marker >= 0xc9 && marker <= 0xcb) ||
+      (marker >= 0xcd && marker <= 0xcf)
+    ) {
+      if (segmentLength < 8) {
+        return false;
+      }
+
+      const height =
+        bytes.charCodeAt(offset + 3) * 256 +
+        bytes.charCodeAt(offset + 4);
+
+      const width =
+        bytes.charCodeAt(offset + 5) * 256 +
+        bytes.charCodeAt(offset + 6);
+
+      if (!width || !height) {
+        return false;
+      }
+
+      hasFrame = true;
+    }
+
+    if (marker === 0xda) {
+      if (!hasFrame) {
+        return false;
+      }
+
+      hasScan = true;
+
+      /*
+       * JPEG entropy-coded data may contain marker-like bytes.
+       * Require a final EOI marker at the end of the file.
+       */
+      const eoi = bytes.lastIndexOf("\xff\xd9");
+
+      return (
+        eoi >= offset + segmentLength &&
+        eoi === bytes.length - 2
+      );
+    }
+
+    offset += segmentLength;
+  }
+
+  return false;
+}
+
+function hasValidWebpStructure(bytes) {
+  if (
+    bytes.length < 20 ||
+    bytes.slice(0, 4) !== "RIFF" ||
+    bytes.slice(8, 12) !== "WEBP"
+  ) {
+    return false;
+  }
+
+  const riffSize = readUint32LE(bytes, 4);
+
+  if (riffSize === null || riffSize + 8 !== bytes.length) {
+    return false;
+  }
+
+  let offset = 12;
+  let hasImageChunk = false;
+
+  while (offset + 8 <= bytes.length) {
+    const chunkType = bytes.slice(offset, offset + 4);
+    const chunkSize = readUint32LE(bytes, offset + 4);
+
+    if (chunkSize === null) {
+      return false;
+    }
+
+    const chunkEnd = offset + 8 + chunkSize;
+    const paddedEnd = chunkEnd + (chunkSize % 2);
+
+    if (
+      chunkEnd > bytes.length ||
+      paddedEnd > bytes.length
+    ) {
+      return false;
+    }
+
+    if (
+      chunkType === "VP8 " ||
+      chunkType === "VP8L" ||
+      chunkType === "VP8X"
+    ) {
+      if (chunkSize > 0) {
+        hasImageChunk = true;
+      }
+    }
+
+    offset = paddedEnd;
+  }
+
+  return hasImageChunk && offset === bytes.length;
+}
+
+function hasValidGifStructure(bytes) {
+  if (
+    bytes.length < 20 ||
+    (
+      bytes.slice(0, 6) !== "GIF87a" &&
+      bytes.slice(0, 6) !== "GIF89a"
+    )
+  ) {
+    return false;
+  }
+
+  const width =
+    bytes.charCodeAt(6) +
+    bytes.charCodeAt(7) * 256;
+
+  const height =
+    bytes.charCodeAt(8) +
+    bytes.charCodeAt(9) * 256;
+
+  if (!width || !height) {
+    return false;
+  }
+
+  /*
+   * A GIF trailer must terminate the file.
+   * Full GIF frame decoding is intentionally not claimed here.
+   */
+  return bytes.charCodeAt(bytes.length - 1) === 0x3b;
+}
+
+function detectAndValidateImage(bytes) {
+  if (hasValidPngStructure(bytes)) {
+    return "image/png";
+  }
+
+  if (hasValidJpegStructure(bytes)) {
+    return "image/jpeg";
+  }
+
+  if (hasValidWebpStructure(bytes)) {
+    return "image/webp";
+  }
+
+  if (hasValidGifStructure(bytes)) {
+    return "image/gif";
+  }
+
+  return null;
+}
+
 function normalizeBase64Image(value) {
-  if (typeof value !== "string") return null;
+  if (typeof value !== "string") {
+    return null;
+  }
 
   const input = value.trim();
-  if (!input) return null;
+
+  if (!input) {
+    return null;
+  }
 
   let declaredMime = "";
   let image = input;
@@ -452,9 +641,7 @@ function normalizeBase64Image(value) {
   );
 
   if (dataUrlMatch) {
-    declaredMime =
-      dataUrlMatch[1].toLowerCase();
-
+    declaredMime = dataUrlMatch[1].toLowerCase();
     image = dataUrlMatch[2];
   }
 
@@ -463,7 +650,28 @@ function normalizeBase64Image(value) {
   if (
     !image ||
     image.length > MAX_IMAGE_DATA_URL_LENGTH ||
-    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(image)
+    !/^[A-Za-z0-9+/]*={0,2}$/.test(image)
+  ) {
+    return null;
+  }
+
+  /*
+   * Accept valid unpadded Base64, but reject impossible lengths.
+   */
+  const remainder = image.length % 4;
+
+  if (remainder === 1) {
+    return null;
+  }
+
+  if (remainder !== 0) {
+    image += "=".repeat(4 - remainder);
+  }
+
+  if (
+    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
+      image
+    )
   ) {
     return null;
   }
@@ -471,64 +679,22 @@ function normalizeBase64Image(value) {
   let bytes;
 
   try {
-    const binary = atob(image);
-
-    if (binary.length < 12) {
-      return null;
-    }
-
-    bytes = binary;
+    bytes = atob(image);
   } catch {
     return null;
   }
 
-  let detectedMime = "";
-
-  // PNG signature
-  if (
-    bytes.charCodeAt(0) === 0x89 &&
-    bytes.slice(1, 4) === "PNG" &&
-    bytes.charCodeAt(4) === 0x0d &&
-    bytes.charCodeAt(5) === 0x0a &&
-    bytes.charCodeAt(6) === 0x1a &&
-    bytes.charCodeAt(7) === 0x0a
-  ) {
-    detectedMime = "image/png";
+  if (bytes.length < 20) {
+    return null;
   }
 
-  // JPEG signature
-  else if (
-    bytes.charCodeAt(0) === 0xff &&
-    bytes.charCodeAt(1) === 0xd8 &&
-    bytes.charCodeAt(2) === 0xff
-  ) {
-    detectedMime = "image/jpeg";
-  }
-
-  // WebP signature
-  else if (
-    bytes.slice(0, 4) === "RIFF" &&
-    bytes.slice(8, 12) === "WEBP"
-  ) {
-    detectedMime = "image/webp";
-  }
-
-  // GIF signature
-  else if (
-    bytes.slice(0, 6) === "GIF87a" ||
-    bytes.slice(0, 6) === "GIF89a"
-  ) {
-    detectedMime = "image/gif";
-  }
+  const detectedMime = detectAndValidateImage(bytes);
 
   if (!detectedMime) {
     return null;
   }
 
-  if (
-    declaredMime &&
-    declaredMime !== detectedMime
-  ) {
+  if (declaredMime && declaredMime !== detectedMime) {
     return null;
   }
 
@@ -539,8 +705,7 @@ function normalizeBase64Image(value) {
 }
 
 function imageBase64ToDataUrl(value) {
-  const normalized =
-    normalizeBase64Image(value);
+  const normalized = normalizeBase64Image(value);
 
   if (!normalized) {
     return null;
@@ -555,12 +720,10 @@ function imageBase64ToDataUrl(value) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Request options                                                             */
+/* Request options                                                            */
 /* -------------------------------------------------------------------------- */
 
-function normalizeMaxTokens(
-  value
-) {
+function normalizeMaxTokens(value) {
   const parsed = Number(value);
 
   if (!Number.isFinite(parsed)) {
@@ -569,31 +732,22 @@ function normalizeMaxTokens(
 
   return Math.max(
     64,
-    Math.min(
-      MAX_OUTPUT_TOKENS,
-      Math.floor(parsed)
-    )
+    Math.min(MAX_OUTPUT_TOKENS, Math.floor(parsed))
   );
 }
 
-function normalizeTemperature(
-  value,
-  fallback = 0.6
-) {
+function normalizeTemperature(value, fallback = 0.6) {
   const parsed = Number(value);
 
   if (!Number.isFinite(parsed)) {
     return fallback;
   }
 
-  return Math.max(
-    0,
-    Math.min(2, parsed)
-  );
+  return Math.max(0, Math.min(2, parsed));
 }
 
 /* -------------------------------------------------------------------------- */
-/* Text generation                                                             */
+/* Text generation                                                            */
 /* -------------------------------------------------------------------------- */
 
 export async function generateWorkersText({
@@ -601,40 +755,28 @@ export async function generateWorkersText({
   messages = [],
   prompt = "",
   systemInstruction = "",
-  maxOutputTokens =
-    DEFAULT_MAX_OUTPUT_TOKENS,
+  maxOutputTokens = DEFAULT_MAX_OUTPUT_TOKENS,
   temperature = 0.6,
 } = {}) {
-  const AI =
-    requireWorkersAI(env);
-
-  const model =
-    getTextModel(env);
-
-  const normalizedMessages =
-    normalizeMessages(messages);
-
+  const AI = requireWorkersAI(env);
+  const model = getTextModel(env);
+  const normalizedMessages = normalizeMessages(messages);
   const finalMessages = [];
 
   if (
-    typeof systemInstruction ===
-      "string" &&
+    typeof systemInstruction === "string" &&
     systemInstruction.trim()
   ) {
     finalMessages.push({
       role: "system",
-      content:
-        systemInstruction.trim(),
+      content: systemInstruction.trim(),
     });
   }
 
   if (normalizedMessages.length) {
-    finalMessages.push(
-      ...normalizedMessages
-    );
+    finalMessages.push(...normalizedMessages);
   } else {
-    const normalizedPrompt =
-      normalizePrompt(prompt);
+    const normalizedPrompt = normalizePrompt(prompt);
 
     if (normalizedPrompt) {
       finalMessages.push({
@@ -654,60 +796,43 @@ export async function generateWorkersText({
   let raw;
 
   try {
-    raw = await AI.run(
-      model,
-      {
-        messages: finalMessages,
-        max_tokens:
-          normalizeMaxTokens(
-            maxOutputTokens
-          ),
-        temperature:
-          normalizeTemperature(
-            temperature
-          ),
-        stream: false,
-      }
-    );
+    raw = await AI.run(model, {
+      messages: finalMessages,
+      max_tokens: normalizeMaxTokens(maxOutputTokens),
+      temperature: normalizeTemperature(temperature),
+      stream: false,
+    });
   } catch (error) {
     throw createError(
       "WORKERS_TEXT_REQUEST_FAILED",
-      error?.message ||
-        "Workers AI text generation failed.",
+      error?.message || "Workers AI text generation failed.",
       {
         model,
-        cause:
-          error?.code ||
-          error?.name ||
-          "unknown",
+        cause: error?.code || error?.name || "unknown",
       }
     );
   }
 
-  const answer =
-    extractWorkersText(raw);
+  const answer = extractWorkersText(raw);
 
   if (!answer) {
     throw createError(
       "WORKERS_TEXT_EMPTY",
       "Workers AI returned an empty text response.",
-      {
-        model,
-      }
+      { model }
     );
   }
 
   return {
     answer,
     model,
-    provider:
-      "cloudflare-workers-ai",
+    provider: "cloudflare-workers-ai",
     raw,
   };
 }
 
 /* -------------------------------------------------------------------------- */
-/* Vision generation                                                           */
+/* Vision generation                                                          */
 /* -------------------------------------------------------------------------- */
 
 export async function generateWorkersVision({
@@ -716,59 +841,39 @@ export async function generateWorkersVision({
   prompt = "",
   systemInstruction = "",
   imageDataUrls = [],
-  maxOutputTokens =
-    DEFAULT_MAX_OUTPUT_TOKENS,
+  maxOutputTokens = DEFAULT_MAX_OUTPUT_TOKENS,
   temperature = 0.4,
 } = {}) {
-  const AI =
-    requireWorkersAI(env);
+  const AI = requireWorkersAI(env);
+  const model = getVisionModel(env);
+  const images = normalizeImageDataUrls(imageDataUrls);
 
-  const model =
-    getVisionModel(env);
-
-  const images =
-    normalizeImageDataUrls(
-      imageDataUrls
-    );
-
-  const image =
-    images.length > 0
-      ? images[0]
-      : null;
-
-  const normalizedMessages =
-    normalizeMessages(messages);
-
+  const image = images.length > 0 ? images[0] : null;
+  const normalizedMessages = normalizeMessages(messages);
   const finalMessages = [];
 
   if (
-    typeof systemInstruction ===
-      "string" &&
+    typeof systemInstruction === "string" &&
     systemInstruction.trim()
   ) {
     finalMessages.push({
       role: "system",
-      content:
-        systemInstruction.trim(),
+      content: systemInstruction.trim(),
     });
   }
 
   if (normalizedMessages.length) {
-    finalMessages.push(
-      ...normalizedMessages
-    );
+    finalMessages.push(...normalizedMessages);
   }
 
-  const normalizedPrompt =
-    normalizePrompt(prompt);
+  const normalizedPrompt = normalizePrompt(prompt);
 
   if (
     normalizedPrompt &&
     !normalizedMessages.some(
       (message) =>
         message.role === "user" &&
-        message.content ===
-          normalizedPrompt
+        message.content === normalizedPrompt
     )
   ) {
     finalMessages.push({
@@ -788,15 +893,8 @@ export async function generateWorkersVision({
 
   const request = {
     messages: finalMessages,
-    max_tokens:
-      normalizeMaxTokens(
-        maxOutputTokens
-      ),
-    temperature:
-      normalizeTemperature(
-        temperature,
-        0.4
-      ),
+    max_tokens: normalizeMaxTokens(maxOutputTokens),
+    temperature: normalizeTemperature(temperature, 0.4),
     stream: false,
   };
 
@@ -807,29 +905,21 @@ export async function generateWorkersVision({
   let raw;
 
   try {
-    raw = await AI.run(
-      model,
-      request
-    );
+    raw = await AI.run(model, request);
   } catch (error) {
     throw createError(
       "WORKERS_VISION_REQUEST_FAILED",
-      error?.message ||
-        "Workers AI vision generation failed.",
+      error?.message || "Workers AI vision generation failed.",
       {
         model,
         hasImage: Boolean(image),
         imageCount: images.length,
-        cause:
-          error?.code ||
-          error?.name ||
-          "unknown",
+        cause: error?.code || error?.name || "unknown",
       }
     );
   }
 
-  const answer =
-    extractWorkersText(raw);
+  const answer = extractWorkersText(raw);
 
   if (!answer) {
     throw createError(
@@ -846,8 +936,7 @@ export async function generateWorkersVision({
   return {
     answer,
     model,
-    provider:
-      "cloudflare-workers-ai",
+    provider: "cloudflare-workers-ai",
     hasImage: Boolean(image),
     imageCount: images.length,
     raw,
@@ -855,20 +944,13 @@ export async function generateWorkersVision({
 }
 
 /* -------------------------------------------------------------------------- */
-/* Image generation                                                            */
+/* Image generation                                                           */
 /* -------------------------------------------------------------------------- */
 
-function isRetryableImageError(
-  error
-) {
-  const code =
-    String(error?.code || "")
-      .toUpperCase();
+function isRetryableImageError(error) {
+  const code = String(error?.code || "").toUpperCase();
 
-  const message =
-    String(
-      error?.message || ""
-    ).toLowerCase();
+  const message = String(error?.message || "").toLowerCase();
 
   return (
     code.includes("1101") ||
@@ -887,10 +969,7 @@ function isRetryableImageError(
 }
 
 function sleep(ms) {
-  return new Promise(
-    (resolve) =>
-      setTimeout(resolve, ms)
-  );
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function runWorkersImageOnce({
@@ -899,21 +978,14 @@ async function runWorkersImageOnce({
   request,
 } = {}) {
   try {
-    return await AI.run(
-      model,
-      request
-    );
+    return await AI.run(model, request);
   } catch (error) {
     throw createError(
       "WORKERS_IMAGE_REQUEST_FAILED",
-      error?.message ||
-        "Workers AI image generation failed.",
+      error?.message || "Workers AI image generation failed.",
       {
         model,
-        cause:
-          error?.code ||
-          error?.name ||
-          "unknown",
+        cause: error?.code || error?.name || "unknown",
       }
     );
   }
@@ -925,14 +997,9 @@ export async function generateWorkersImage({
   seed = null,
   steps = 4,
 } = {}) {
-  const AI =
-    requireWorkersAI(env);
-
-  const model =
-    getImageModel(env);
-
-  const normalizedPrompt =
-    normalizeContent(prompt);
+  const AI = requireWorkersAI(env);
+  const model = getImageModel(env);
+  const normalizedPrompt = normalizeContent(prompt);
 
   if (!normalizedPrompt) {
     throw createError(
@@ -941,53 +1008,32 @@ export async function generateWorkersImage({
     );
   }
 
-  if (
-    normalizedPrompt.length >
-    MAX_IMAGE_PROMPT_LENGTH
-  ) {
+  if (normalizedPrompt.length > MAX_IMAGE_PROMPT_LENGTH) {
     throw createError(
       "WORKERS_IMAGE_PROMPT_TOO_LONG",
       "The image generation prompt is too long."
     );
   }
 
-  const parsedSteps =
-    Number(steps);
+  const parsedSteps = Number(steps);
 
-  const normalizedSteps =
-    Number.isFinite(parsedSteps)
-      ? Math.max(
-          1,
-          Math.min(
-            8,
-            Math.floor(parsedSteps)
-          )
-        )
-      : 4;
+  const normalizedSteps = Number.isFinite(parsedSteps)
+    ? Math.max(1, Math.min(8, Math.floor(parsedSteps)))
+    : 4;
 
-  /*
-   * FLUX.1 schnell officially accepts
-   * prompt, steps and seed.
-   */
   const request = {
     prompt: normalizedPrompt,
     steps: normalizedSteps,
   };
 
-  const normalizedSeed =
-    Number(seed);
+  const normalizedSeed = Number(seed);
 
   if (
-    Number.isFinite(
-      normalizedSeed
-    ) &&
+    Number.isFinite(normalizedSeed) &&
     normalizedSeed >= 1 &&
     normalizedSeed <= 9999999999
   ) {
-    request.seed =
-      Math.floor(
-        normalizedSeed
-      );
+    request.seed = Math.floor(normalizedSeed);
   }
 
   let raw = null;
@@ -995,103 +1041,69 @@ export async function generateWorkersImage({
 
   for (
     let attempt = 1;
-    attempt <=
-      IMAGE_GENERATION_ATTEMPTS;
+    attempt <= IMAGE_GENERATION_ATTEMPTS;
     attempt += 1
   ) {
     try {
-      raw =
-        await runWorkersImageOnce({
-          AI,
-          model,
-          request,
-        });
+      raw = await runWorkersImageOnce({
+        AI,
+        model,
+        request,
+      });
 
-      const imageBase64 =
-        extractWorkersImage(
-          raw
-        );
-
-      const normalizedImage =
-        imageBase64ToDataUrl(
-          imageBase64
-        );
+      const imageBase64 = extractWorkersImage(raw);
+      const normalizedImage = imageBase64ToDataUrl(imageBase64);
 
       if (normalizedImage) {
         return {
-          imageDataUrl:
-            normalizedImage.imageDataUrl,
-
-          mimeType:
-            normalizedImage.mimeType,
-
+          imageDataUrl: normalizedImage.imageDataUrl,
+          mimeType: normalizedImage.mimeType,
           model,
-
-          provider:
-            "cloudflare-workers-ai",
-
+          provider: "cloudflare-workers-ai",
           raw,
-
           attempts: attempt,
         };
       }
 
-      lastError =
-        createError(
-          "WORKERS_IMAGE_INVALID_RESPONSE",
-          "Workers AI returned no valid Base64 image.",
-          {
-            model,
-            attempt,
-          }
-        );
+      lastError = createError(
+        "WORKERS_IMAGE_INVALID_RESPONSE",
+        "Workers AI returned an incomplete or invalid image.",
+        {
+          model,
+          attempt,
+        }
+      );
     } catch (error) {
       lastError = error;
 
       if (
-        attempt <
-          IMAGE_GENERATION_ATTEMPTS &&
-        isRetryableImageError(
-          error
-        )
+        attempt < IMAGE_GENERATION_ATTEMPTS &&
+        isRetryableImageError(error)
       ) {
-        await sleep(
-          IMAGE_RETRY_DELAY_MS
-        );
-
+        await sleep(IMAGE_RETRY_DELAY_MS);
         continue;
       }
 
       break;
     }
 
-    if (
-      attempt <
-        IMAGE_GENERATION_ATTEMPTS
-    ) {
-      await sleep(
-        IMAGE_RETRY_DELAY_MS
-      );
+    /*
+     * Invalid or truncated generated images also receive one retry.
+     * The total attempt count remains capped at two.
+     */
+    if (attempt < IMAGE_GENERATION_ATTEMPTS) {
+      await sleep(IMAGE_RETRY_DELAY_MS);
     }
   }
 
   if (lastError) {
     throw createError(
-      lastError.code ||
-        "WORKERS_IMAGE_FAILED",
-
-      lastError.message ||
-        "Workers AI image generation failed.",
-
+      lastError.code || "WORKERS_IMAGE_FAILED",
+      lastError.message || "Workers AI image generation failed.",
       {
         model,
-
-        attempts:
-          IMAGE_GENERATION_ATTEMPTS,
-
-        cause:
-          lastError.details ||
-          null,
+        attempts: IMAGE_GENERATION_ATTEMPTS,
+        cause: lastError.details || null,
       }
     );
   }
@@ -1101,30 +1113,24 @@ export async function generateWorkersImage({
     "Workers AI returned no generated image.",
     {
       model,
-      attempts:
-        IMAGE_GENERATION_ATTEMPTS,
+      attempts: IMAGE_GENERATION_ATTEMPTS,
     }
   );
 }
 
 /* -------------------------------------------------------------------------- */
-/* Provider status                                                             */
+/* Provider status                                                            */
 /* -------------------------------------------------------------------------- */
 
-export function isWorkersAIConfigured(
-  env
-) {
+export function isWorkersAIConfigured(env) {
   return Boolean(
     env &&
-      env.AI &&
-      typeof env.AI.run ===
-        "function"
+    env.AI &&
+    typeof env.AI.run === "function"
   );
 }
 
-export function getWorkersAIModels(
-  env
-) {
+export function getWorkersAIModels(env) {
   return {
     text: getTextModel(env),
     vision: getVisionModel(env),
@@ -1132,28 +1138,18 @@ export function getWorkersAIModels(
   };
 }
 
-export function getWorkersAIStatus(
-  env
-) {
-  const configured =
-    isWorkersAIConfigured(env);
+export function getWorkersAIStatus(env) {
+  const configured = isWorkersAIConfigured(env);
 
   return {
     configured,
-
-    provider:
-      "cloudflare-workers-ai",
-
+    provider: "cloudflare-workers-ai",
     binding: "AI",
-
-    models:
-      getWorkersAIModels(env),
-
+    models: getWorkersAIModels(env),
     capabilities: {
       text: configured,
       vision: configured,
-      imageGeneration:
-        configured,
+      imageGeneration: configured,
     },
   };
 }
