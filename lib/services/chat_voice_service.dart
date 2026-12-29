@@ -8,17 +8,6 @@ import '../audio_player_service.dart';
 import 'audio_focus_coordinator.dart';
 
 /// خدمة تحويل الكلام إلى نص وتحويل النص إلى كلام.
-///
-/// جميع نسخ الخدمة تشترك في AudioFocusCoordinator
-/// حتى لا يعمل TTS من شاشة مع TTS من شاشة أخرى.
-///
-/// عند بدء القراءة:
-/// - يتم إيقاف أي قراءة سابقة.
-/// - يتم إيقاف مشغل الوسائط المركزي إن كان نشطًا.
-/// - يبدأ محرك TTS واحد فقط.
-///
-/// عند تشغيل وسائط من مركز الصوت، فإن استدعاء
-/// stopSpeaking يوقف كل جلسات TTS المسجلة.
 class ChatVoiceService {
   ChatVoiceService({
     SpeechToText? speechToText,
@@ -141,7 +130,6 @@ class ChatVoiceService {
         return false;
       }
 
-      // لا نفتح الميكروفون أثناء وجود قراءة TTS.
       await AudioFocusCoordinator.stopAllSpeech();
 
       if (_disposed || sessionGeneration != _speechSessionGeneration) {
@@ -189,14 +177,7 @@ class ChatVoiceService {
           listenMode: ListenMode.dictation,
           partialResults: true,
           cancelOnError: true,
-
-          // زيادة مهلة الصمت حتى لا تنتهي الجلسة عند
-          // الوقفات القصيرة أثناء الكلام.
           pauseFor: const Duration(seconds: 10),
-
-          // حد أقصى للجلسة الواحدة.
-          // يمكن بدء جلسة ثانية وسيُضاف نصها إلى النص السابق
-          // من شاشة ChatScreen.
           listenFor: const Duration(seconds: 60),
         ),
         onResult: (result) {
@@ -411,12 +392,83 @@ class ChatVoiceService {
     }
   }
 
+  /// يختار صوتًا عربيًا رجاليًا فقط إذا أعلن محرك الجهاز
+  /// صراحةً عن gender=male. لا يعتمد على تخمين اسم الصوت.
+  ///
+  /// عند عدم وجود بيانات موثوقة، يعود إلى اختيار المحرك الافتراضي.
+  Future<void> _configureTtsVoice({
+    required bool preferMaleVoice,
+    required String language,
+  }) async {
+    try {
+      if (!preferMaleVoice) {
+        await _tts.clearVoice();
+        return;
+      }
+
+      final dynamic voicesResult = await _tts.getVoices;
+
+      if (voicesResult is! List) {
+        await _tts.clearVoice();
+        return;
+      }
+
+      Map<String, String>? selectedVoice;
+
+      for (final dynamic entry in voicesResult) {
+        if (entry is! Map) continue;
+
+        final voice = <String, String>{};
+
+        entry.forEach((dynamic key, dynamic value) {
+          if (key != null && value != null) {
+            voice[key.toString()] = value.toString();
+          }
+        });
+
+        final gender = (voice['gender'] ?? '').trim().toLowerCase();
+        final locale = (voice['locale'] ?? '').trim().toLowerCase();
+
+        final isExplicitlyMale =
+            gender == 'male' || gender == 'gender.male';
+
+        final normalizedLanguage = language.toLowerCase();
+        final isArabicVoice =
+            locale == normalizedLanguage ||
+            locale.startsWith('ar-') ||
+            locale == 'ar';
+
+        if (isExplicitlyMale && isArabicVoice) {
+          selectedVoice = voice;
+          break;
+        }
+      }
+
+      if (selectedVoice == null) {
+        await _tts.clearVoice();
+        return;
+      }
+
+      await _tts.setVoice(selectedVoice);
+    } catch (error) {
+      // فشل تحديد الصوت لا يمنع القراءة نفسها.
+      debugPrint('Configuring preferred TTS voice failed: $error');
+
+      try {
+        await _tts.clearVoice();
+      } catch (clearError) {
+        debugPrint('Clearing preferred TTS voice failed: $clearError');
+      }
+    }
+  }
+
   Future<bool> speak(
     String text, {
     String? language,
     double? rate,
     double? pitch,
     double? volume,
+    bool preferMaleVoice = false,
   }) async {
     final cleaned = text.trim();
 
@@ -451,6 +503,13 @@ class ChatVoiceService {
 
       if (_disposed) return false;
 
+      await _configureTtsVoice(
+        preferMaleVoice: preferMaleVoice,
+        language: _ttsLanguage,
+      );
+
+      if (_disposed) return false;
+
       if (rate != null) {
         await _tts.setSpeechRate(
           rate.clamp(0.1, 1.0).toDouble(),
@@ -478,8 +537,6 @@ class ChatVoiceService {
       final result =
           await AudioFocusCoordinator.runWithSpeechFocus(
         stopMediaPlayback: () async {
-          // لا ننشئ مشغلًا جديدًا لمجرد قراءة النص.
-          // نوقف المشغل الموجود فقط إذا كان قد تم تهيئته.
           final handler = AudioController.handler;
 
           if (handler != null) {
@@ -523,8 +580,7 @@ class ChatVoiceService {
     }
   }
 
-  /// إيقاف كل محركات القراءة النشطة في التطبيق،
-  /// وليس نسخة الخدمة الحالية فقط.
+  /// إيقاف كل محركات القراءة النشطة في التطبيق.
   Future<void> stopSpeaking() async {
     await AudioFocusCoordinator.stopAllSpeech();
   }
@@ -583,7 +639,6 @@ class ChatVoiceService {
 
     if (_disposed) return Future<void>.value();
 
-    // نقفل الخدمة فورًا قبل أول await لمنع أي تشغيل جديد.
     _disposed = true;
     _speechSessionGeneration++;
 
