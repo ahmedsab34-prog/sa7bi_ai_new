@@ -19,8 +19,10 @@ const MAX_OUTPUT_TOKENS = 4096;
 const DEFAULT_MAX_OUTPUT_TOKENS = 1024;
 const MAX_IMAGE_DATA_URL_LENGTH = 20 * 1024 * 1024;
 const MAX_IMAGE_PROMPT_LENGTH = 2048;
-const IMAGE_GENERATION_ATTEMPTS = 2;
-const IMAGE_RETRY_DELAY_MS = 1200;
+
+// Never repeat an image-generation request automatically.
+// A failed response may mean the provider already generated the image.
+const IMAGE_GENERATION_ATTEMPTS = 1;
 
 /* -------------------------------------------------------------------------- */
 /* Errors                                                                     */
@@ -32,6 +34,14 @@ function createError(code, message, details = null) {
 
   if (details !== null) {
     error.details = details;
+
+    if (details.providerRequestStarted === true) {
+      error.providerRequestStarted = true;
+    }
+
+    if (details.outcomeUnknown === true) {
+      error.outcomeUnknown = true;
+    }
   }
 
   return error;
@@ -337,8 +347,7 @@ function readUint32LE(bytes, offset) {
 function hasValidPngStructure(bytes) {
   if (
     bytes.length < 45 ||
-    bytes.slice(0, 8) !==
-      "\x89PNG\r\n\x1a\n"
+    bytes.slice(0, 8) !== "\x89PNG\r\n\x1a\n"
   ) {
     return false;
   }
@@ -809,6 +818,8 @@ export async function generateWorkersText({
       {
         model,
         cause: error?.code || error?.name || "unknown",
+        providerRequestStarted: true,
+        outcomeUnknown: true,
       }
     );
   }
@@ -819,7 +830,11 @@ export async function generateWorkersText({
     throw createError(
       "WORKERS_TEXT_EMPTY",
       "Workers AI returned an empty text response.",
-      { model }
+      {
+        model,
+        providerRequestStarted: true,
+        outcomeUnknown: true,
+      }
     );
   }
 
@@ -915,6 +930,8 @@ export async function generateWorkersVision({
         hasImage: Boolean(image),
         imageCount: images.length,
         cause: error?.code || error?.name || "unknown",
+        providerRequestStarted: true,
+        outcomeUnknown: true,
       }
     );
   }
@@ -929,6 +946,8 @@ export async function generateWorkersVision({
         model,
         hasImage: Boolean(image),
         imageCount: images.length,
+        providerRequestStarted: true,
+        outcomeUnknown: true,
       }
     );
   }
@@ -947,31 +966,6 @@ export async function generateWorkersVision({
 /* Image generation                                                           */
 /* -------------------------------------------------------------------------- */
 
-function isRetryableImageError(error) {
-  const code = String(error?.code || "").toUpperCase();
-
-  const message = String(error?.message || "").toLowerCase();
-
-  return (
-    code.includes("1101") ||
-    code.includes("TIMEOUT") ||
-    code.includes("INTERNAL") ||
-    code.includes("OVERLOAD") ||
-    code.includes("SERVER") ||
-    message.includes("high demand") ||
-    message.includes("temporarily") ||
-    message.includes("timeout") ||
-    message.includes("internal") ||
-    message.includes("overload") ||
-    message.includes("service unavailable") ||
-    message.includes("1101")
-  );
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 async function runWorkersImageOnce({
   AI,
   model,
@@ -986,6 +980,8 @@ async function runWorkersImageOnce({
       {
         model,
         cause: error?.code || error?.name || "unknown",
+        providerRequestStarted: true,
+        outcomeUnknown: true,
       }
     );
   }
@@ -1036,84 +1032,39 @@ export async function generateWorkersImage({
     request.seed = Math.floor(normalizedSeed);
   }
 
-  let raw = null;
-  let lastError = null;
+  let raw;
 
-  for (
-    let attempt = 1;
-    attempt <= IMAGE_GENERATION_ATTEMPTS;
-    attempt += 1
-  ) {
-    try {
-      raw = await runWorkersImageOnce({
-        AI,
-        model,
-        request,
-      });
+  // Exactly one provider invocation. No automatic retry.
+  raw = await runWorkersImageOnce({
+    AI,
+    model,
+    request,
+  });
 
-      const imageBase64 = extractWorkersImage(raw);
-      const normalizedImage = imageBase64ToDataUrl(imageBase64);
+  const imageBase64 = extractWorkersImage(raw);
+  const normalizedImage = imageBase64ToDataUrl(imageBase64);
 
-      if (normalizedImage) {
-        return {
-          imageDataUrl: normalizedImage.imageDataUrl,
-          mimeType: normalizedImage.mimeType,
-          model,
-          provider: "cloudflare-workers-ai",
-          raw,
-          attempts: attempt,
-        };
-      }
-
-      lastError = createError(
-        "WORKERS_IMAGE_INVALID_RESPONSE",
-        "Workers AI returned an incomplete or invalid image.",
-        {
-          model,
-          attempt,
-        }
-      );
-    } catch (error) {
-      lastError = error;
-
-      if (
-        attempt < IMAGE_GENERATION_ATTEMPTS &&
-        isRetryableImageError(error)
-      ) {
-        await sleep(IMAGE_RETRY_DELAY_MS);
-        continue;
-      }
-
-      break;
-    }
-
-    /*
-     * Invalid or truncated generated images also receive one retry.
-     * The total attempt count remains capped at two.
-     */
-    if (attempt < IMAGE_GENERATION_ATTEMPTS) {
-      await sleep(IMAGE_RETRY_DELAY_MS);
-    }
+  if (normalizedImage) {
+    return {
+      imageDataUrl: normalizedImage.imageDataUrl,
+      mimeType: normalizedImage.mimeType,
+      model,
+      provider: "cloudflare-workers-ai",
+      raw,
+      attempts: IMAGE_GENERATION_ATTEMPTS,
+    };
   }
 
-  if (lastError) {
-    throw createError(
-      lastError.code || "WORKERS_IMAGE_FAILED",
-      lastError.message || "Workers AI image generation failed.",
-      {
-        model,
-        attempts: IMAGE_GENERATION_ATTEMPTS,
-        cause: lastError.details || null,
-      }
-    );
-  }
-
+  // The provider was already invoked. The missing/invalid image
+  // does not prove that generation did not happen.
   throw createError(
-    "WORKERS_IMAGE_EMPTY",
-    "Workers AI returned no generated image.",
+    "WORKERS_IMAGE_INVALID_RESPONSE",
+    "Workers AI returned an incomplete or invalid image.",
     {
       model,
       attempts: IMAGE_GENERATION_ATTEMPTS,
+      providerRequestStarted: true,
+      outcomeUnknown: true,
     }
   );
 }
