@@ -498,8 +498,12 @@ class RadioDirectoryService {
       id: map['id']?.toString() ?? '',
       name: name,
       url: url,
-      homepage: map['homepage']?.toString() ?? '',
-      favicon: map['favicon']?.toString() ?? '',
+      homepage: _safeOptionalUrl(
+        map['homepage']?.toString(),
+      ),
+      favicon: _safeOptionalUrl(
+        map['favicon']?.toString(),
+      ),
       tags: map['tags']?.toString() ?? '',
       codec: map['codec']?.toString() ?? '',
       bitrate: _asInt(map['bitrate']),
@@ -530,9 +534,10 @@ class RadioDirectoryService {
     final uri = Uri.tryParse(clean);
 
     if (uri == null ||
+        uri.scheme.toLowerCase() != 'https' ||
         !uri.hasAuthority ||
-        (uri.scheme != 'https' &&
-            uri.scheme != 'http')) {
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty) {
       return '';
     }
 
