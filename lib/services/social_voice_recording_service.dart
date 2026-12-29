@@ -7,12 +7,6 @@ import '../audio_player_service.dart';
 import 'audio_focus_coordinator.dart';
 
 /// Records a short AAC voice note for Sa7bi Connect.
-///
-/// The recorder uses the existing central audio focus hooks:
-/// - all active TTS sessions are stopped before recording;
-/// - the shared Quran/radio/podcast player is paused while the microphone is
-///   active and is resumed only when it was playing before capture;
-/// - the result is kept in the app's temporary directory until uploaded.
 class SocialVoiceRecordingService {
   SocialVoiceRecordingService._();
 
@@ -26,17 +20,53 @@ class SocialVoiceRecordingService {
 
   bool _isRecording = false;
   bool _audioFocusHeld = false;
+  bool _disposing = false;
+  bool _disposed = false;
+
   String? _activePath;
   DateTime? _startedAt;
 
+  Future<void> _operationTail = Future<void>.value();
+  Future<void>? _disposeFuture;
+
   bool get isRecording => _isRecording;
+
   Duration get elapsed => _startedAt == null
       ? Duration.zero
       : DateTime.now().difference(_startedAt!);
 
+  /// Adds an operation to the recorder's serial queue.
+  Future<T> _enqueue<T>(Future<T> Function() operation) {
+    final next = _operationTail
+        .catchError((_) {})
+        .then<T>((_) => operation());
+
+    _operationTail = next.then<void>(
+      (_) {},
+      onError: (_) {},
+    );
+
+    return next;
+  }
+
+  Future<T> _runExclusive<T>(
+    Future<T> Function() operation,
+  ) {
+    if (_disposing || _disposed) {
+      return Future<T>.error(
+        StateError('Voice recorder is disposing or disposed.'),
+      );
+    }
+
+    return _enqueue<T>(operation);
+  }
+
   /// Starts a new voice-note capture.
-  /// Throws a descriptive [SocialVoiceRecordingException] on failure.
-  Future<void> start() async {
+  Future<void> start() {
+    return _runExclusive<void>(_startInternal);
+  }
+
+  Future<void> _startInternal() async {
     if (_isRecording) {
       throw const SocialVoiceRecordingException(
         'RECORDING_ALREADY_ACTIVE',
@@ -44,10 +74,11 @@ class SocialVoiceRecordingService {
       );
     }
 
-    await AudioFocusCoordinator.stopAllSpeech();
-
     try {
+      await AudioFocusCoordinator.stopAllSpeech();
+
       final hasPermission = await _recorder.hasPermission();
+
       if (!hasPermission) {
         throw const SocialVoiceRecordingException(
           'MICROPHONE_PERMISSION_DENIED',
@@ -56,15 +87,20 @@ class SocialVoiceRecordingService {
       }
 
       await AudioController.beginMicrophoneCapture();
-      _audioFocusHeld = AudioController.handler?.isMicrophoneCaptureActive == true;
+
+      _audioFocusHeld =
+          AudioController.handler?.isMicrophoneCaptureActive == true;
 
       final temporaryDirectory = await getTemporaryDirectory();
+
       final voiceDirectory = Directory(
         '${temporaryDirectory.path}/sa7bi_voice_messages',
       );
+
       await voiceDirectory.create(recursive: true);
 
-      final path = '${voiceDirectory.path}/voice_${DateTime.now().microsecondsSinceEpoch}.m4a';
+      final path =
+          '${voiceDirectory.path}/voice_${DateTime.now().microsecondsSinceEpoch}.m4a';
 
       await _recorder.start(
         const RecordConfig(
@@ -84,6 +120,7 @@ class SocialVoiceRecordingService {
       rethrow;
     } catch (error) {
       await _releaseAudioFocus();
+
       throw SocialVoiceRecordingException(
         'RECORDING_START_FAILED',
         'تعذر بدء التسجيل الصوتي. تأكد من الميكروفون وحاول مرة أخرى ($error).',
@@ -91,9 +128,12 @@ class SocialVoiceRecordingService {
     }
   }
 
-  /// Stops capture and returns the temporary audio file for upload.
-  /// The caller should upload the file, then delete it when finished.
-  Future<File> stop() async {
+  /// Stops capture and returns the temporary audio file.
+  Future<File> stop() {
+    return _runExclusive<File>(_stopInternal);
+  }
+
+  Future<File> _stopInternal() async {
     if (!_isRecording) {
       throw const SocialVoiceRecordingException(
         'RECORDING_NOT_ACTIVE',
@@ -126,6 +166,7 @@ class SocialVoiceRecordingService {
     }
 
     final file = File(path);
+
     if (!await file.exists()) {
       throw const SocialVoiceRecordingException(
         'RECORDING_FILE_MISSING',
@@ -133,11 +174,13 @@ class SocialVoiceRecordingService {
       );
     }
 
-    final elapsed = startedAt == null
+    final recordingDuration = startedAt == null
         ? Duration.zero
         : DateTime.now().difference(startedAt);
-    if (elapsed > maximumDuration) {
+
+    if (recordingDuration > maximumDuration) {
       await _deleteQuietly(file);
+
       throw const SocialVoiceRecordingException(
         'RECORDING_TOO_LONG',
         'الحد الأقصى للرسالة الصوتية دقيقتان.',
@@ -145,8 +188,10 @@ class SocialVoiceRecordingService {
     }
 
     final size = await file.length();
+
     if (size <= 0 || size > maximumFileBytes) {
       await _deleteQuietly(file);
+
       throw const SocialVoiceRecordingException(
         'RECORDING_FILE_TOO_LARGE',
         'حجم الرسالة الصوتية أكبر من المسموح. حاول تسجيلها مرة أخرى.',
@@ -157,19 +202,23 @@ class SocialVoiceRecordingService {
   }
 
   /// Cancels capture and deletes any unfinished recording.
-  Future<void> cancel() async {
+  Future<void> cancel() {
+    return _runExclusive<void>(_cancelInternal);
+  }
+
+  Future<void> _cancelInternal() async {
     final path = _activePath;
-    _activePath = null;
-    _startedAt = null;
 
     try {
       if (_isRecording) {
         await _recorder.cancel();
       }
     } catch (_) {
-      // Cleanup continues even if the native recorder already stopped.
+      // Continue cleanup if the native recorder already stopped.
     } finally {
       _isRecording = false;
+      _startedAt = null;
+      _activePath = null;
       await _releaseAudioFocus();
     }
 
@@ -178,25 +227,48 @@ class SocialVoiceRecordingService {
     }
   }
 
-  Future<void> dispose() async {
-    await cancel();
-    await _recorder.dispose();
+  /// Disposes the recorder after all previously queued work completes.
+  Future<void> dispose() {
+    final pending = _disposeFuture;
+    if (pending != null) return pending;
+
+    _disposing = true;
+
+    final future = _enqueue<void>(() async {
+      try {
+        await _cancelInternal();
+        await _recorder.dispose();
+      } finally {
+        _disposed = true;
+      }
+    });
+
+    _disposeFuture = future;
+    return future;
   }
 
   Future<void> _releaseAudioFocus() async {
-    if (!_audioFocusHeld) return;
+    final handler = AudioController.handler;
+
+    if (!_audioFocusHeld &&
+        handler?.isMicrophoneCaptureActive != true) {
+      return;
+    }
+
     _audioFocusHeld = false;
 
     try {
       await AudioController.endMicrophoneCapture();
     } catch (_) {
-      // A failed resume must not leave the recording service locked.
+      // Do not leave the recording service locked.
     }
   }
 
   Future<void> _deleteQuietly(File file) async {
     try {
-      if (await file.exists()) await file.delete();
+      if (await file.exists()) {
+        await file.delete();
+      }
     } catch (_) {}
   }
 }
@@ -208,5 +280,6 @@ class SocialVoiceRecordingException implements Exception {
   final String message;
 
   @override
-  String toString() => 'SocialVoiceRecordingException($code): $message';
+  String toString() =>
+      'SocialVoiceRecordingException($code): $message';
 }
