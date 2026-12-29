@@ -1,4 +1,4 @@
- // ============================================================
+// ============================================================
 // FILE: lib/audio_center_screen.dart
 // ============================================================
 
@@ -108,6 +108,10 @@ class _AudioCenterScreenState
   Future<void> _initialize() async {
     try {
       final handler = await AudioController.initialize();
+
+      // قد تكون الشاشة أُغلقت أثناء انتظار تهيئة المشغّل.
+      // لا تنشئ اشتراكًا جديدًا بعد تنفيذ dispose.
+      if (!mounted) return;
 
       _playbackSub = handler.playbackState.listen(
         (state) {
@@ -428,7 +432,6 @@ class _AudioCenterScreenState
               return Expanded(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-
                     horizontal: 2,
                   ),
                   child: GestureDetector(
@@ -498,7 +501,7 @@ class _AudioCenterScreenState
                   : _currentTitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+                           style: const TextStyle(
                 color: Colors.white,
                 fontWeight: FontWeight.w700,
               ),
@@ -859,7 +862,6 @@ class _AudioCenterScreenState
                   ),
                 ),
             ],
-
           ),
           const SizedBox(height: 10),
           Text(
@@ -996,9 +998,10 @@ class _AudioCenterScreenState
       }
     }
   }
-   Future<void> _ensureTafsirSuwarCatalog() async {
+
+  Future<void> _ensureTafsirSuwarCatalog() async {
     if (_loadingTafsirSuwarCatalog ||
-        (_quran?.suwar.isNotEmpty ?? false)) {
+                (_quran?.suwar.isNotEmpty ?? false)) {
       return;
     }
 
@@ -1498,7 +1501,7 @@ class _AudioCenterScreenState
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        color: _card,
+               color: _card,
         borderRadius: BorderRadius.circular(17),
         border: Border.all(
           color: _accent.withValues(alpha: 0.12),
@@ -1742,7 +1745,6 @@ class _AudioCenterScreenState
 
     if (episode.episode > 0) {
       metadata.add('الحلقة ${episode.episode}');
-
     }
 
     if (episode.explicit) {
