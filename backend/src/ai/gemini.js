@@ -1,4 +1,3 @@
-// backend/src/ai/gemini.js
 // Sa7bi AI - Gemini Provider
 
 const DEFAULT_GEMINI_TEXT_MODEL = "gemini-3.8-flash";
@@ -145,13 +144,266 @@ async function geminiRequest(env, model, body) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Image validation                                                           */
+/* Image structural validation                                                */
+/* -------------------------------------------------------------------------- */
+
+// These checks validate container structure and boundaries.
+// They do not replace full image decoding or CRC verification.
+
+function hasValidPngStructure(bytes) {
+  const length = bytes.length;
+  if (length < 45) return false;
+
+  const readU32 = (offset) =>
+    bytes.charCodeAt(offset) * 0x1000000 +
+    bytes.charCodeAt(offset + 1) * 0x10000 +
+    bytes.charCodeAt(offset + 2) * 0x100 +
+    bytes.charCodeAt(offset + 3);
+
+  let offset = 8;
+  let sawHeader = false;
+  let sawData = false;
+  let sawEnd = false;
+
+  while (offset + 12 <= length) {
+    const chunkLength = readU32(offset);
+
+    if (chunkLength > length - offset - 12) {
+      return false;
+    }
+
+    const type = bytes.slice(offset + 4, offset + 8);
+
+    if (!sawHeader && (type !== "IHDR" || chunkLength !== 13)) {
+      return false;
+    }
+
+    if (type === "IHDR") {
+      if (
+        sawHeader ||
+        offset !== 8 ||
+        chunkLength !== 13
+      ) {
+        return false;
+      }
+
+      sawHeader = true;
+
+      const width = readU32(offset + 8);
+      const height = readU32(offset + 12);
+
+      if (!width || !height) return false;
+    } else if (type === "IDAT") {
+      if (!sawHeader || sawEnd) return false;
+      sawData = true;
+    } else if (type === "IEND") {
+      if (chunkLength !== 0 || !sawData) return false;
+
+      sawEnd = true;
+      offset += 12;
+      break;
+    }
+
+    offset += chunkLength + 12;
+  }
+
+  return (
+    sawHeader &&
+    sawData &&
+    sawEnd &&
+    offset === length
+  );
+}
+
+function hasValidJpegStructure(bytes) {
+  if (
+    bytes.length < 12 ||
+    bytes.charCodeAt(0) !== 0xff ||
+    bytes.charCodeAt(1) !== 0xd8
+  ) {
+    return false;
+  }
+
+  let offset = 2;
+  let sawFrame = false;
+  let sawScan = false;
+
+  while (offset < bytes.length) {
+    if (bytes.charCodeAt(offset) !== 0xff) {
+      return false;
+    }
+
+    while (
+      offset < bytes.length &&
+      bytes.charCodeAt(offset) === 0xff
+    ) {
+      offset += 1;
+    }
+
+    if (offset >= bytes.length) return false;
+
+    const marker = bytes.charCodeAt(offset++);
+
+    if (marker === 0xd9) {
+      return (
+        sawFrame &&
+        sawScan &&
+        offset === bytes.length
+      );
+    }
+
+    if (marker === 0xd8 || marker === 0x00) {
+      return false;
+    }
+
+    if (marker >= 0xd0 && marker <= 0xd7) {
+      continue;
+    }
+
+    if (offset + 2 > bytes.length) {
+      return false;
+    }
+
+    const segmentLength =
+      bytes.charCodeAt(offset) * 256 +
+      bytes.charCodeAt(offset + 1);
+
+    if (
+      segmentLength < 2 ||
+      offset + segmentLength > bytes.length
+    ) {
+      return false;
+    }
+
+    if (
+      (marker >= 0xc0 && marker <= 0xc3) ||
+      (marker >= 0xc5 && marker <= 0xc7) ||
+      (marker >= 0xc9 && marker <= 0xcb) ||
+      (marker >= 0xcd && marker <= 0xcf)
+    ) {
+      if (segmentLength < 8) return false;
+      sawFrame = true;
+    }
+
+    if (marker === 0xda) {
+      if (!sawFrame) return false;
+
+      sawScan = true;
+      offset += segmentLength;
+
+      while (offset + 1 < bytes.length) {
+        if (bytes.charCodeAt(offset) !== 0xff) {
+          offset += 1;
+          continue;
+        }
+
+        const next = bytes.charCodeAt(offset + 1);
+
+        if (
+          next === 0x00 ||
+          (next >= 0xd0 && next <= 0xd7)
+        ) {
+          offset += 2;
+          continue;
+        }
+
+        break;
+      }
+
+      continue;
+    }
+
+    offset += segmentLength;
+  }
+
+  return false;
+}
+
+function hasValidWebpStructure(bytes) {
+  if (
+    bytes.length < 30 ||
+    bytes.slice(0, 4) !== "RIFF" ||
+    bytes.slice(8, 12) !== "WEBP"
+  ) {
+    return false;
+  }
+
+  const declaredSize =
+    bytes.charCodeAt(4) +
+    bytes.charCodeAt(5) * 256 +
+    bytes.charCodeAt(6) * 65536 +
+    bytes.charCodeAt(7) * 16777216;
+
+  if (declaredSize !== bytes.length - 8) {
+    return false;
+  }
+
+  let offset = 12;
+  let sawImageChunk = false;
+
+  while (offset + 8 <= bytes.length) {
+    const type = bytes.slice(offset, offset + 4);
+
+    const size =
+      bytes.charCodeAt(offset + 4) +
+      bytes.charCodeAt(offset + 5) * 256 +
+      bytes.charCodeAt(offset + 6) * 65536 +
+      bytes.charCodeAt(offset + 7) * 16777216;
+
+    if (size > bytes.length - offset - 8) {
+      return false;
+    }
+
+    if (
+      type === "VP8 " ||
+      type === "VP8L" ||
+      type === "VP8X"
+    ) {
+      sawImageChunk = true;
+    }
+
+    offset += 8 + size + (size % 2);
+  }
+
+  return sawImageChunk && offset === bytes.length;
+}
+
+function hasValidGifStructure(bytes) {
+  if (
+    bytes.length < 14 ||
+    (
+      bytes.slice(0, 6) !== "GIF87a" &&
+      bytes.slice(0, 6) !== "GIF89a"
+    ) ||
+    bytes.charCodeAt(bytes.length - 1) !== 0x3b
+  ) {
+    return false;
+  }
+
+  const width =
+    bytes.charCodeAt(6) +
+    bytes.charCodeAt(7) * 256;
+
+  const height =
+    bytes.charCodeAt(8) +
+    bytes.charCodeAt(9) * 256;
+
+  return width > 0 && height > 0;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Base64 image normalization                                                 */
 /* -------------------------------------------------------------------------- */
 
 function normalizeBase64Image(value, declaredMimeType = "") {
-  if (typeof value !== "string" || !value.trim()) return null;
+  if (
+    typeof value !== "string" ||
+    !value.trim()
+  ) {
+    return null;
+  }
 
-  const base64 = value.replace(/\s+/g, "");
+  let base64 = value.replace(/\s+/g, "");
 
   if (
     !base64 ||
@@ -161,6 +413,17 @@ function normalizeBase64Image(value, declaredMimeType = "") {
     return null;
   }
 
+  // Accept valid unpadded Base64 while rejecting impossible lengths.
+  const unpadded = base64.replace(/=+$/, "");
+
+  if (unpadded.length % 4 === 1) {
+    return null;
+  }
+
+  base64 =
+    unpadded +
+    "=".repeat((4 - (unpadded.length % 4)) % 4);
+
   let bytes;
 
   try {
@@ -169,36 +432,41 @@ function normalizeBase64Image(value, declaredMimeType = "") {
     return null;
   }
 
-  if (!bytes || bytes.length < 12) return null;
+  if (!bytes) return null;
 
-  const b = (i) => bytes.charCodeAt(i);
   let mimeType = "";
 
   if (
-    b(0) === 0x89 &&
-    b(1) === 0x50 &&
-    b(2) === 0x4e &&
-    b(3) === 0x47 &&
-    b(4) === 0x0d &&
-    b(5) === 0x0a &&
-    b(6) === 0x1a &&
-    b(7) === 0x0a
+    bytes.length >= 8 &&
+    bytes.charCodeAt(0) === 0x89 &&
+    bytes.slice(1, 4) === "PNG" &&
+    bytes.charCodeAt(4) === 0x0d &&
+    bytes.charCodeAt(5) === 0x0a &&
+    bytes.charCodeAt(6) === 0x1a &&
+    bytes.charCodeAt(7) === 0x0a &&
+    hasValidPngStructure(bytes)
   ) {
     mimeType = "image/png";
   } else if (
-    b(0) === 0xff &&
-    b(1) === 0xd8 &&
-    b(2) === 0xff
+    bytes.length >= 3 &&
+    bytes.charCodeAt(0) === 0xff &&
+    bytes.charCodeAt(1) === 0xd8 &&
+    bytes.charCodeAt(2) === 0xff &&
+    hasValidJpegStructure(bytes)
   ) {
     mimeType = "image/jpeg";
   } else if (
     bytes.slice(0, 4) === "RIFF" &&
-    bytes.slice(8, 12) === "WEBP"
+    bytes.slice(8, 12) === "WEBP" &&
+    hasValidWebpStructure(bytes)
   ) {
     mimeType = "image/webp";
   } else if (
-    bytes.slice(0, 6) === "GIF87a" ||
-    bytes.slice(0, 6) === "GIF89a"
+    (
+      bytes.slice(0, 6) === "GIF87a" ||
+      bytes.slice(0, 6) === "GIF89a"
+    ) &&
+    hasValidGifStructure(bytes)
   ) {
     mimeType = "image/gif";
   } else {
@@ -210,7 +478,9 @@ function normalizeBase64Image(value, declaredMimeType = "") {
       ? declaredMimeType.trim().toLowerCase()
       : "";
 
-  if (declared && declared !== mimeType) return null;
+  if (declared && declared !== mimeType) {
+    return null;
+  }
 
   return {
     base64,
@@ -219,7 +489,7 @@ function normalizeBase64Image(value, declaredMimeType = "") {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Response extraction                                                        */
+/* Gemini response extraction                                                 */
 /* -------------------------------------------------------------------------- */
 
 function extractGeminiParts(data) {
@@ -268,7 +538,10 @@ function extractGeminiImage(data) {
       part?.inlineData ||
       part?.inline_data;
 
-    if (!inline || typeof inline.data !== "string") {
+    if (
+      !inline ||
+      typeof inline.data !== "string"
+    ) {
       continue;
     }
 
@@ -707,7 +980,7 @@ async function generateGeminiImageOnce({
 
   return {
     imageDataUrl:
-      \`data:\${image.mimeType};base64,\${image.base64}\`,
+      `data:${image.mimeType};base64,${image.base64}`,
 
     mimeType: image.mimeType,
     model,
