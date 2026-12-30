@@ -393,12 +393,24 @@ await assert.rejects(
   (error) => {
     assert.equal(
       error.code,
-      "ALL_AI_PROVIDERS_FAILED",
+      "AI_PROVIDER_OUTCOME_UNKNOWN",
     );
 
     assert.equal(
-      error.cause?.message,
+      error.cause?.code,
       "WORKERS_TEXT_REQUEST_FAILED",
+    );
+
+    assert.equal(
+      error.providerRequestStarted,
+      true,
+      "A rejected Workers AI invocation must be treated as potentially started.",
+    );
+
+    assert.equal(
+      error.outcomeUnknown,
+      true,
+      "An unknown provider outcome must not trigger another provider request.",
     );
 
     return true;
