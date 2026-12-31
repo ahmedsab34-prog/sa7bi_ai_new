@@ -447,12 +447,24 @@ await assert.rejects(
   (error) => {
     assert.equal(
       error.code,
-      "ALL_AI_PROVIDERS_FAILED",
+      "AI_PROVIDER_OUTCOME_UNKNOWN",
     );
 
     assert.equal(
-      error.cause?.message,
+      error.cause?.code,
       "WORKERS_TEXT_EMPTY",
+    );
+
+    assert.equal(
+      error.providerRequestStarted,
+      true,
+      "An empty response after provider invocation must be treated as potentially processed.",
+    );
+
+    assert.equal(
+      error.outcomeUnknown,
+      true,
+      "An empty provider response must not trigger another provider request.",
     );
 
     return true;
