@@ -94,6 +94,25 @@ function forcedFallbackRequest() {
   );
 }
 
+function assertUnknownProviderOutcome(error) {
+  assert.equal(
+    error?.code,
+    "AI_PROVIDER_OUTCOME_UNKNOWN",
+  );
+
+  assert.equal(
+    error?.providerRequestStarted,
+    true,
+  );
+
+  assert.equal(
+    error?.outcomeUnknown,
+    true,
+  );
+
+  return true;
+}
+
 test(
   "Gemini valid complete PNG is accepted without FLUX fallback",
   async () => {
@@ -127,78 +146,40 @@ test(
 );
 
 test(
-  "truncated Gemini PNG is rejected, retried once, then falls back",
+  "truncated Gemini PNG is rejected without duplicate provider request",
   async () => {
     const originalFetch = globalThis.fetch;
     const fetchCalls = [];
     const aiCalls = [];
 
-    const invalidResponse = {
-      body: geminiImageResponse(
-        TRUNCATED_PNG_BASE64,
-        "image/png",
-      ),
-    };
-
     try {
       globalThis.fetch = mockFetchSequence([
-        invalidResponse,
-        invalidResponse,
+        {
+          body: geminiImageResponse(
+            TRUNCATED_PNG_BASE64,
+            "image/png",
+          ),
+        },
       ], fetchCalls);
 
-      const result = await runImageWithFallback({
-        env: makeEnv(aiCalls),
-        prompt: "Create a test image",
-      });
-
-      assert.equal(fetchCalls.length, 2);
-      assert.equal(aiCalls.length, 1);
-
-      assert.equal(
-        result.provider,
-        "cloudflare-workers-ai",
+      await assert.rejects(
+        () => runImageWithFallback({
+          env: makeEnv(aiCalls),
+          prompt: "Create a test image",
+        }),
+        assertUnknownProviderOutcome,
       );
 
-      assert.equal(result.fallback, true);
-      assert.equal(result.mimeType, "image/png");
-      assert.equal(result.imageDataUrl, PNG_DATA_URL);
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
-  },
-);
-
-test(
-  "invalid Base64 Gemini image is rejected and retried once",
-  async () => {
-    const originalFetch = globalThis.fetch;
-    const fetchCalls = [];
-    const aiCalls = [];
-
-    const invalidResponse = {
-      body: geminiImageResponse(
-        "not-valid-base64",
-        "image/png",
-      ),
-    };
-
-    try {
-      globalThis.fetch = mockFetchSequence([
-        invalidResponse,
-        invalidResponse,
-      ], fetchCalls);
-
-      const result = await runImageWithFallback({
-        env: makeEnv(aiCalls),
-        prompt: "Create a test image",
-      });
-
-      assert.equal(fetchCalls.length, 2);
-      assert.equal(aiCalls.length, 1);
-      assert.equal(result.fallback, true);
       assert.equal(
-        result.provider,
-        "cloudflare-workers-ai",
+        fetchCalls.length,
+        1,
+        "An invalid result after provider invocation must not repeat the Gemini request.",
+      );
+
+      assert.equal(
+        aiCalls.length,
+        0,
+        "An uncertain Gemini result must not trigger FLUX.",
       );
     } finally {
       globalThis.fetch = originalFetch;
@@ -207,7 +188,40 @@ test(
 );
 
 test(
-  "mismatched Gemini MIME type is rejected",
+  "invalid Base64 Gemini image is rejected without retry or FLUX fallback",
+  async () => {
+    const originalFetch = globalThis.fetch;
+    const fetchCalls = [];
+    const aiCalls = [];
+
+    try {
+      globalThis.fetch = mockFetchSequence([
+        {
+          body: geminiImageResponse(
+            "not-valid-base64",
+            "image/png",
+          ),
+        },
+      ], fetchCalls);
+
+      await assert.rejects(
+        () => runImageWithFallback({
+          env: makeEnv(aiCalls),
+          prompt: "Create a test image",
+        }),
+        assertUnknownProviderOutcome,
+      );
+
+      assert.equal(fetchCalls.length, 1);
+      assert.equal(aiCalls.length, 0);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  },
+);
+
+test(
+  "mismatched Gemini MIME type is rejected without duplicate generation",
   async () => {
     const originalFetch = globalThis.fetch;
     const fetchCalls = [];
@@ -221,26 +235,18 @@ test(
             "image/jpeg",
           ),
         },
-        {
-          body: geminiImageResponse(
-            PNG_BASE64,
-            "image/jpeg",
-          ),
-        },
       ], fetchCalls);
 
-      const result = await runImageWithFallback({
-        env: makeEnv(aiCalls),
-        prompt: "Create a test image",
-      });
-
-      assert.equal(fetchCalls.length, 2);
-      assert.equal(aiCalls.length, 1);
-      assert.equal(result.fallback, true);
-      assert.equal(
-        result.provider,
-        "cloudflare-workers-ai",
+      await assert.rejects(
+        () => runImageWithFallback({
+          env: makeEnv(aiCalls),
+          prompt: "Create a test image",
+        }),
+        assertUnknownProviderOutcome,
       );
+
+      assert.equal(fetchCalls.length, 1);
+      assert.equal(aiCalls.length, 0);
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -343,8 +349,7 @@ test(
           prompt: "Edit this reference image",
           imageDataUrls: [PNG_DATA_URL],
         }),
-        (error) =>
-          error?.code === "IMAGE_EDIT_FAILED",
+        assertUnknownProviderOutcome,
       );
 
       assert.equal(fetchCalls.length, 1);
@@ -356,7 +361,7 @@ test(
 );
 
 test(
-  "Gemini failure without a reference image falls back to FLUX",
+  "Gemini failure without a reference image does not trigger duplicate FLUX request",
   async () => {
     const originalFetch = globalThis.fetch;
     const fetchCalls = [];
@@ -374,21 +379,21 @@ test(
         },
       ], fetchCalls);
 
-      const result = await runImageWithFallback({
-        env: makeEnv(aiCalls),
-        prompt: "Create an image using fallback",
-      });
-
-      assert.equal(fetchCalls.length, 1);
-      assert.equal(aiCalls.length, 1);
-
-      assert.equal(
-        result.provider,
-        "cloudflare-workers-ai",
+      await assert.rejects(
+        () => runImageWithFallback({
+          env: makeEnv(aiCalls),
+          prompt: "Create an image using fallback",
+        }),
+        assertUnknownProviderOutcome,
       );
 
-      assert.equal(result.fallback, true);
-      assert.equal(result.mimeType, "image/png");
+      assert.equal(fetchCalls.length, 1);
+
+      assert.equal(
+        aiCalls.length,
+        0,
+        "FLUX must not start when Gemini's request outcome is treated as ambiguous.",
+      );
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -421,37 +426,52 @@ test(
 );
 
 test(
-  "FLUX retries one invalid image and accepts a valid second result",
+  "FLUX rejects an invalid image result without automatic retry",
   async () => {
     const aiCalls = [];
 
-    const result = await generateWorkersImage({
-      env: {
-        AI: {
-          async run(model, input) {
-            aiCalls.push({ model, input });
-
-            if (aiCalls.length === 1) {
+    await assert.rejects(
+      () => generateWorkersImage({
+        env: {
+          AI: {
+            async run(model, input) {
+              aiCalls.push({ model, input });
               return { image: "not-valid-base64" };
-            }
-
-            return { image: PNG_BASE64 };
+            },
           },
         },
-      },
-      prompt: "Create an image and retry an invalid result",
-    });
+        prompt: "Create an image and return an invalid result",
+      }),
+      (error) => {
+        assert.equal(
+          error.code,
+          "WORKERS_IMAGE_INVALID_RESPONSE",
+        );
 
-    assert.equal(aiCalls.length, 2);
-    assert.equal(result.attempts, 2);
-    assert.equal(result.provider, "cloudflare-workers-ai");
-    assert.equal(result.mimeType, "image/png");
-    assert.equal(result.imageDataUrl, PNG_DATA_URL);
+        assert.equal(
+          error.providerRequestStarted,
+          true,
+        );
+
+        assert.equal(
+          error.outcomeUnknown,
+          true,
+        );
+
+        return true;
+      },
+    );
+
+    assert.equal(
+      aiCalls.length,
+      1,
+      "An invalid FLUX response must not cause a duplicate generation request.",
+    );
   },
 );
 
 test(
-  "FLUX rejects two invalid image results after exactly two attempts",
+  "FLUX stops after one invalid image result",
   async () => {
     const aiCalls = [];
 
@@ -473,14 +493,24 @@ test(
           "WORKERS_IMAGE_INVALID_RESPONSE",
         );
 
+        assert.equal(
+          error.providerRequestStarted,
+          true,
+        );
+
+        assert.equal(
+          error.outcomeUnknown,
+          true,
+        );
+
         return true;
       },
     );
 
     assert.equal(
       aiCalls.length,
-      2,
-      "FLUX must stop after the configured two total attempts.",
+      1,
+      "FLUX must stop after one provider invocation when the outcome is unknown.",
     );
   },
 );
